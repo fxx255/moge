@@ -19,6 +19,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.text.TextStyle
@@ -39,20 +40,24 @@ fun Modifier.gridPaper(
     offsetY: () -> Float = { 0f },
 ): Modifier = this
     .background(background)
-    .drawBehind {
-        val step = cell.toPx()
-        val width = stroke.toPx().coerceAtLeast(1f)
-        var x = step
-        while (x < size.width) {
-            drawLine(line, Offset(x, 0f), Offset(x, size.height), width)
-            x += step
-        }
-        var y = ((offsetY() % step) + step) % step
-        while (y < size.height) {
-            drawLine(line, Offset(0f, y), Offset(size.width, y), width)
-            y += step
-        }
+    .drawBehind { drawPaperGrid(line, cell, stroke, offsetY()) }
+
+internal fun DrawScope.drawPaperGrid(
+    line: Color, cell: Dp = 24.dp, stroke: Dp = 0.5.dp, offsetY: Float = 0f,
+) {
+    val step = cell.toPx()
+    val width = stroke.toPx().coerceAtLeast(1f)
+    var x = step
+    while (x < size.width) {
+        drawLine(line, Offset(x, 0f), Offset(x, size.height), width)
+        x += step
     }
+    var y = ((offsetY % step) + step) % step
+    while (y < size.height) {
+        drawLine(line, Offset(0f, y), Offset(size.width, y), width)
+        y += step
+    }
+}
 
 @Composable
 fun GridPaper(

@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -17,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.drawWithCache
@@ -64,30 +66,37 @@ internal class PaperStripPose {
 internal class PaperNavigationScope {
     val controls = mutableStateMapOf<PaperControl, Unit>()
     val headers = mutableStateMapOf<NavigationPaperHeader, Unit>()
+    val orderedControls by derivedStateOf { controls.keys.sortedBy { it.zIndex } }
+    val measuredHeader by derivedStateOf {
+        val active = headers.keys.lastOrNull { it.active() }
+        active?.takeIf { it.size != Size.Zero }
+            ?: if (active != null) headers.keys.lastOrNull { it.size != Size.Zero } else null
+    }
+    private val previewHeader by derivedStateOf { headers.keys.lastOrNull { it.preview() } }
     var origin by mutableStateOf(Offset.Zero)
     val pose = PaperStripPose()
     var dragFraction: (() -> Float)? by mutableStateOf(null)
-    private var startTilt = -2f
-    private var startAlpha = 1f
+    private var dragStart by mutableStateOf(-2f to 1f)
+    private val currentPose by derivedStateOf(structuralEqualityPolicy()) {
+        val fraction = dragFraction?.invoke() ?: return@derivedStateOf pose.tilt.value to pose.underlayAlpha.value
+        val target = previewHeader ?: return@derivedStateOf dragStart
+        val (startTilt, startAlpha) = dragStart
+        val targetAlpha = if (target.underlay) 1f else 0f
+        (startTilt + (target.targetTilt - startTilt) * fraction) to
+            (startAlpha + (targetAlpha - startAlpha) * fraction)
+    }
     var composerHeight by mutableStateOf(0)
     var composerInputTop by mutableStateOf<Float?>(null)
 
     fun beginDrag() {
-        startTilt = pose.tilt.value
-        startAlpha = pose.underlayAlpha.value
+        dragStart = pose.tilt.value to pose.underlayAlpha.value
     }
 
-    fun effectivePose(): Pair<Float, Float> {
-        val fraction = dragFraction?.invoke() ?: return pose.tilt.value to pose.underlayAlpha.value
-        val target = headers.keys.lastOrNull { it.preview() }
-            ?: return startTilt to startAlpha
-        return (startTilt + (target.targetTilt - startTilt) * fraction) to
-            (startAlpha + ((if (target.underlay) 1f else 0f) - startAlpha) * fraction)
-    }
+    fun effectivePose(): Pair<Float, Float> = currentPose
 
     suspend fun finishDrag(commit: Boolean) {
         val header = headers.keys.lastOrNull { if (commit) it.preview() else it.active() }
-        pose.tilt.snapTo(header?.targetTilt ?: startTilt)
+        pose.tilt.snapTo(header?.targetTilt ?: dragStart.first)
         pose.underlayAlpha.snapTo(if (header?.underlay != false) 1f else 0f)
     }
 }
@@ -124,22 +133,24 @@ internal fun PaperNavigationLayers(content: @Composable () -> Unit) {
     val background = MaterialTheme.colorScheme.background
     val line = PaperHeaderColors.outline
     val shadow = PaperHeaderColors.shadow
-    val sheet = when {
-        frame != null -> Modifier.frameCanvas(background, frame)
-        editorial == null -> Modifier.gridPaper(background, paper.grid)
-        else -> Modifier
-    }
-    Box(Modifier.fillMaxSize().then(sheet)
+    Box(Modifier.fillMaxSize()
         .onGloballyPositioned { scope.origin = it.positionInRoot() }
         .drawWithCache {
             val canvas = editorial?.let { EditorialCanvasPaint(size, background, it) }
+            val frameLight = frame?.let { frameCanvasLight(size, it) }
+            // Paper stays fixed during a swipe. Record its paint once and reuse it for the header mask.
+            val backdrop = obtainGraphicsLayer()
+            backdrop.record {
+                if (canvas != null) canvas.draw(this) else {
+                    drawRect(background)
+                    if (frame == null) drawPaperGrid(paper.grid) else frameLight?.let { drawRect(it) }
+                }
+            }
             onDrawWithContent {
-                canvas?.draw(this)
+                drawLayer(backdrop)
                 // Keep a measured source until the destination has been placed. Paper is
                 // drawn once, independently of either page's ink or enter/exit animation.
-                val activeHeader = scope.headers.keys.lastOrNull { it.active() }
-                val header = activeHeader?.takeIf { it.size != Size.Zero }
-                    ?: if (activeHeader != null) scope.headers.keys.lastOrNull { it.size != Size.Zero } else null
+                val header = scope.measuredHeader
                 val (tilt, underlayAlpha) = scope.effectivePose()
                 val progress = ((tilt + 2f) / 4f).coerceIn(0f, 1f)
                 if (header != null && editorial == null && frame == null) {
@@ -156,20 +167,23 @@ internal fun PaperNavigationLayers(content: @Composable () -> Unit) {
                     translate(position.x, position.y) {
                         when {
                             frame != null -> drawRect(background, size = header.size)
-                            editorial != null -> drawEditorialHeader(header.size, background, editorial, canvas, position)
+                            editorial != null -> drawEditorialHeader(header.size, background, editorial, backdrop, position)
                             else -> drawPaperFront(header.size, progress, paper.headerPaper, line, shadow)
                         }
                     }
                 }
                 var frontDrawn = false
-                scope.controls.keys.sortedBy { it.zIndex }.forEach { control ->
+                scope.orderedControls.forEach { control ->
                     if (control.headerInk && header == null) return@forEach
                     if (!frontDrawn && control.zIndex >= (header?.zIndex ?: 1f)) {
                         front(); frontDrawn = true
                     }
-                    val offset = control.position - scope.origin
-                    control.layer.alpha = control.alpha().coerceIn(0f, 1f)
-                    translate(offset.x + control.offsetX(), offset.y) { drawLayer(control.layer) }
+                    val alpha = control.alpha().coerceIn(0f, 1f)
+                    if (alpha > 0f) {
+                        val offset = control.position - scope.origin
+                        control.layer.alpha = alpha
+                        translate(offset.x + control.offsetX(), offset.y) { drawLayer(control.layer) }
+                    }
                 }
                 if (!frontDrawn) front()
             }

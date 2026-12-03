@@ -21,11 +21,14 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.moge.app.data.prefs.Appearance
+import com.moge.app.data.prefs.ThemePreferences
+import com.moge.app.data.prefs.ThemeStyle
 import com.moge.app.data.prefs.UserSettings
 import com.moge.app.ui.markdown.BaselineLatexSpan
 import com.moge.app.ui.settings.DisplaySettingsSection
 import com.moge.app.ui.settings.ModelChoice
 import com.moge.app.ui.settings.ModelProfileDropdown
+import com.moge.app.ui.theme.LocalThemePreferences
 import com.moge.app.ui.theme.MogeTheme
 import java.io.File
 import org.junit.Assert.*
@@ -36,6 +39,70 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class DisplayScaleDeviceTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun answerMarginsKeepNewThemesSymmetricAndReflowNativeContent() {
+        var style by mutableStateOf(ThemeStyle.DEFAULT)
+        var size by mutableIntStateOf(17)
+        var state by mutableStateOf(AnswerState.COMPLETED)
+        val answer = "先计算加权平均值。\n\n" + """
+            ${'$'}${'$'}
+            \begin{aligned}
+            c(x)\bmod g(x)&=c_6(x^2+1)+c_5(x^2+x+1)\\
+            &+c_4(x^2+x)+1\\
+            &=(c_6+c_5+c_4)x^2+(c_5+c_4)x+(c_6+c_5+1).
+            \end{aligned}
+            ${'$'}${'$'}
+
+            | A | B | C | D | E | F |
+            |---|---|---|---|---|---|
+            | 内容一 | 内容二 | 内容三 | 内容四 | 内容五 | 最后一列 |
+        """.trimIndent()
+        compose.setContent {
+            CompositionLocalProvider(LocalThemePreferences provides ThemePreferences(style = style)) {
+                MogeTheme(Appearance.PAPER, bodyTextSizeSp = size) {
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("answer-width-shell")) {
+                        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                            AnswerSheet(SolveItem.Answer("width", state, answer), {}, {}, true, { _, _ -> })
+                        }
+                    }
+                }
+            }
+        }
+        val shell = compose.onNodeWithTag("answer-width-shell")
+        val header = compose.onNodeWithTag("answer-header")
+        val table = compose.onNodeWithTag("markdown-table")
+        val density = compose.activity.resources.displayMetrics.density
+        for (theme in listOf(ThemeStyle.DEFAULT, ThemeStyle.PLAIN_PAPER, ThemeStyle.FRAME, ThemeStyle.DEFAULT)) {
+            val start = if (theme == ThemeStyle.DEFAULT) 40f else 12f
+            val end = if (theme == ThemeStyle.DEFAULT) 16f else 12f
+            for (textSize in listOf(17, 32)) {
+                compose.runOnIdle { style = theme; size = textSize }
+                val layoutWidth = shell.fetchSemanticsNode().size.width - (start + end) * density
+                val inset = header.getUnclippedBoundsInRoot().left - shell.getUnclippedBoundsInRoot().left
+                assertEquals("$theme leading inset", start, inset.value, 1f)
+                assertEquals("$theme table width", layoutWidth, table.fetchSemanticsNode().size.width.toFloat(), 2f)
+                compose.runOnIdle {
+                    val view = native(compose.activity.window.decorView).first { it.text.startsWith("先计算加权平均值") }
+                    assertEquals("$theme answer width", layoutWidth, view.width.toFloat(), 2f)
+                    val text = view.text as Spanned
+                    val spans = text.getSpans(0, text.length, BaselineLatexSpan::class.java)
+                    assertTrue("$theme formula rendered at ${textSize}sp", spans.isNotEmpty())
+                    assertTrue(spans.all { it.drawable.bounds.width() <= view.width - view.totalPaddingLeft - view.totalPaddingRight })
+                }
+            }
+        }
+        compose.runOnIdle { style = ThemeStyle.FRAME; state = AnswerState.STREAMING }
+        val streaming = header.getUnclippedBoundsInRoot().left
+        compose.runOnIdle { state = AnswerState.COMPLETED }
+        assertEquals(streaming, header.getUnclippedBoundsInRoot().left)
+        assertEquals(12f, (header.getUnclippedBoundsInRoot().left - shell.getUnclippedBoundsInRoot().left).value, 1f)
+
+        val scroll = compose.onNodeWithTag("markdown-table-scroll").performScrollTo()
+        val lastCell = compose.onNodeWithTag("markdown-table-cell-0-5")
+        val beforeSlide = lastCell.getUnclippedBoundsInRoot().left
+        scroll.performTouchInput { swipeLeft() }
+        assertTrue(lastCell.getUnclippedBoundsInRoot().left < beforeSlide)
+    }
 
     @Test fun modelDropdownOptionsFollowInterfaceScale() {
         val scale = mutableIntStateOf(100)

@@ -26,6 +26,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.moge.app.data.prefs.Appearance
+import com.moge.app.data.prefs.ThemePreferences
+import com.moge.app.data.prefs.ThemeStyle
+import com.moge.app.ui.theme.LocalThemePreferences
 import com.moge.app.ui.theme.MogeTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -51,6 +54,37 @@ class PaperSearchPanelTest {
         verifyHeaderPassage(Appearance.PAPER, PaperHeaderStyle.StackedLeft)
     @Test fun `notebook cards pass over the underlay beneath the front strip`() =
         verifyHeaderPassage(Appearance.CHALK, PaperHeaderStyle.StackedRight)
+
+    @Test fun `editorial filters and their margins show paper over scrolled cards`() {
+        lateinit var view: View
+        compose.setContent {
+            CompositionLocalProvider(LocalThemePreferences provides ThemePreferences(style = ThemeStyle.PLAIN_PAPER)) {
+                MogeTheme(Appearance.CHALK) {
+                    view = LocalView.current
+                    PaperNavigationLayers {
+                        FloatingPaperToolbar(Modifier.fillMaxSize(), topInset = 20.dp, toolbar = {
+                            PaperSearchPanel("", {}, "搜索", true, filtersModifier = Modifier.testTag("editorial-filters")) {
+                                PaperCategoryFilter(false, {}, "未分类", true)
+                            }
+                        }) { Box(Modifier.fillMaxSize().background(Color.Magenta)) }
+                    }
+                }
+            }
+        }
+        val filters = compose.onNodeWithTag("editorial-filters").fetchSemanticsNode().boundsInRoot
+        val panel = compose.onNodeWithTag("paper-search-panel").fetchSemanticsNode().boundsInRoot
+        compose.runOnIdle {
+            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            try {
+                view.draw(Canvas(bitmap))
+                val scale = view.resources.displayMetrics.density
+                val x = filters.center.x.roundToInt()
+                assertTrue(bitmap.getPixel(x, filters.center.y.roundToInt()) != android.graphics.Color.MAGENTA)
+                assertTrue(bitmap.getPixel(x, (panel.top - 6 * scale).roundToInt()) != android.graphics.Color.MAGENTA)
+                assertEquals(android.graphics.Color.MAGENTA, bitmap.getPixel(x, (panel.bottom + 12 * scale).roundToInt()))
+            } finally { bitmap.recycle() }
+        }
+    }
 
     private fun verifyHeaderPassage(appearance: Appearance, style: PaperHeaderStyle) {
         lateinit var view: View

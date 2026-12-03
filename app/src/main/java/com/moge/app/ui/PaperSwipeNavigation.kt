@@ -9,11 +9,14 @@ import androidx.compose.runtime.setValue
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.ComposeNavigator
+import com.moge.app.domain.ConversationMode
 import com.moge.app.ui.components.completePageSwipe
+import kotlin.math.abs
+import kotlin.math.sign
+import kotlin.math.sqrt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import com.moge.app.domain.ConversationMode
 
 internal fun newConversationSwipeTarget(nav: NavHostController, mode: ConversationMode? = null): PaperSwipeTarget {
     val previous = nav.previousBackStackEntry?.takeIf {
@@ -98,12 +101,14 @@ internal class PaperSwipeNavigation(
         swipe.settling = true
         val commit = !cancelled && completePageSwipe(swipe.progress, velocity * swipe.direction, minimumVelocity)
         settlingJob = scope.launch {
-            if (motionEnabled) animate(swipe.progress, if (commit) 1f else 0f,
-                initialVelocity = velocity * swipe.direction / swipe.width,
-                animationSpec = spring(dampingRatio = 1f, stiffness = 550f)) { value, _ ->
+            val target = if (commit) 1f else 0f
+            if (motionEnabled && swipe.progress != target) animate(swipe.progress, target,
+                initialVelocity = pageSettleVelocity(swipe.progress, target, velocity * swipe.direction / swipe.width),
+                animationSpec = spring(dampingRatio = 1f, stiffness = SwipeSettleStiffness,
+                    visibilityThreshold = pageSettleThreshold(swipe.width))) { value, _ ->
                 swipe.progress = value.coerceIn(0f, 1f)
             }
-            swipe.progress = if (commit) 1f else 0f
+            swipe.progress = target
             if (session !== swipe) return@launch
             val expected = if (swipe.pushed) swipe.target else swipe.source
             if (nav.currentBackStackEntry?.id != expected.id) {
@@ -145,4 +150,16 @@ internal class PaperSwipeNavigation(
         finishing?.forEach(navigator::onTransitionComplete)
         finishing = null
     }
+}
+
+internal const val SwipeSettleStiffness = 550f
+
+/** A fraction-based spring must finish within the same pixel tolerance on every screen. */
+internal fun pageSettleThreshold(width: Float): Float = 0.5f / width
+
+/** For a critically damped spring this is the fastest release that won't cross the target. */
+internal fun pageSettleVelocity(progress: Float, target: Float, velocity: Float): Float {
+    val remaining = target - progress
+    val direction = sign(remaining)
+    return direction * (velocity * direction).coerceAtMost(sqrt(SwipeSettleStiffness) * abs(remaining))
 }

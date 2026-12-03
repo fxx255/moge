@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -31,16 +32,19 @@ private const val FrameLightRadius = 0.75f
 private val LocalFrameTitleMeasurement = staticCompositionLocalOf<((Int) -> Unit)?> { null }
 
 internal fun Modifier.frameCanvas(background: Color, frame: FrameColors): Modifier = drawWithCache {
-    val light = if (frame.ambientLight.alpha > 0f && size.minDimension > 0f) Brush.radialGradient(
-        colors = listOf(frame.ambientLight, Color.Transparent),
-        center = Offset(size.width * FrameLightOrigin, 0f),
-        radius = size.maxDimension * FrameLightRadius,
-    ) else null
+    val light = frameCanvasLight(size, frame)
     onDrawBehind {
         drawRect(background)
         light?.let { drawRect(it) }
     }
 }
+
+internal fun frameCanvasLight(size: Size, frame: FrameColors): Brush? =
+    if (frame.ambientLight.alpha > 0f && size.minDimension > 0f) Brush.radialGradient(
+        colors = listOf(frame.ambientLight, Color.Transparent),
+        center = Offset(size.width * FrameLightOrigin, 0f),
+        radius = size.maxDimension * FrameLightRadius,
+    ) else null
 
 @Composable
 internal fun FrameHeaderTitleSlot(modifier: Modifier, content: @Composable () -> Unit) {

@@ -13,6 +13,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.moge.app.ui.theme.MogeTheme
 
 /**
  * Measures the floating controls before the list, so its initial content inset is
@@ -26,6 +27,7 @@ internal fun FloatingPaperToolbar(
     toolbar: @Composable ColumnScope.() -> Unit,
     content: @Composable (PaddingValues) -> Unit,
 ) {
+    val transparentToolbar = MogeTheme.editorial != null
     // Only the scrolling body is clipped below. The raised toolbar's shadow must
     // be able to extend above this viewport into the paper behind the page title.
     SubcomposeLayout(modifier) { constraints ->
@@ -38,16 +40,21 @@ internal fun FloatingPaperToolbar(
                     awaitPointerEventScope { while (true) awaitPointerEvent() }
                 }, content = toolbar)
         }.single().measure(constraints.copy(minHeight = 0, maxHeight = constraints.maxHeight - toolbarTop))
+        val contentTop = toolbarTop + header.height
         val body = subcompose(FloatingToolbarSlot.Content) {
             Box(Modifier.drawWithContent {
-                // The sheet covers the middle of this band, but its upper rounded
-                // cutouts must reveal page paper rather than scrolling card pixels.
-                val clipTop = if (toolbarTop == 0) PaperSearchPanelCornerRadius.toPx() else 0f
+                val clipTop = when {
+                    // The editorial toolbar shows the page paper through its unfilled filters and margins.
+                    transparentToolbar -> contentTop.toFloat()
+                    // Raised sheets already cover the cards. Only their upper cutouts need protection.
+                    toolbarTop == 0 -> PaperSearchPanelCornerRadius.toPx()
+                    else -> 0f
+                }
                 clipRect(top = clipTop.coerceAtMost(size.height)) {
                     this@drawWithContent.drawContent()
                 }
             }) {
-                content(PaddingValues(top = (toolbarTop + header.height).toDp()))
+                content(PaddingValues(top = contentTop.toDp()))
             }
         }.single().measure(constraints)
         layout(body.width, body.height) {

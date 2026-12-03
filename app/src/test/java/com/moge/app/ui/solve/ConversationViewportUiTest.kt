@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
@@ -12,8 +13,11 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalView
 import com.moge.app.data.prefs.Appearance
+import com.moge.app.data.prefs.ThemePreferences
+import com.moge.app.data.prefs.ThemeStyle
 import java.io.File
 import com.moge.app.ui.theme.MogeTheme
+import com.moge.app.ui.theme.LocalThemePreferences
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -57,8 +61,9 @@ class ConversationViewportUiTest {
         assertEquals(before, saved)
     }
 
-    @Test fun `centered follow up stays anchored over repeated returns and delayed answer reflow`() {
+    @Test fun `centered follow up stays anchored over theme changes and delayed answer reflow`() {
         val shown = mutableStateOf(true)
+        val theme = mutableStateOf(ThemeStyle.DEFAULT)
         val initial = listOf(
             SolveItem.Question("first", "原题", emptyList(), "", true),
             SolveItem.Answer("answer", AnswerState.COMPLETED, "前面的长回答。".repeat(120)),
@@ -67,10 +72,14 @@ class ConversationViewportUiTest {
         )
         val items = mutableStateOf<List<SolveItem>>(initial)
         var saved: ConversationViewport? = null
-        compose.setContent { MogeTheme {
-            if (shown.value) SolveList(SolveUiState(conversationId = "c", items = items.value), {}, {}, { _, _ -> }, {}, {},
-                initialViewport = saved, saveViewport = { saved = it }, contentPadding = PaddingValues(16.dp))
-        } }
+        compose.setContent {
+            CompositionLocalProvider(LocalThemePreferences provides ThemePreferences(style = theme.value)) {
+                MogeTheme {
+                    if (shown.value) SolveList(SolveUiState(conversationId = "c", items = items.value), {}, {}, { _, _ -> }, {}, {},
+                        initialViewport = saved, saveViewport = { saved = it }, contentPadding = PaddingValues(16.dp))
+                }
+            }
+        }
         compose.onNodeWithTag("conversation-list").performScrollToIndex(2)
         compose.onNodeWithTag("conversation-list").performTouchInput {
             swipe(center - Offset(0f, 100f), center + Offset(0f, 100f), durationMillis = 500)
@@ -80,10 +89,10 @@ class ConversationViewportUiTest {
         assertEquals("follow", before.messageId)
         assertTrue(before.offset < 0)
         val top = compose.onNodeWithText("请说明这里的公式含义。").fetchSemanticsNode().boundsInRoot.top
-        repeat(3) { round ->
+        listOf(ThemeStyle.PLAIN_PAPER, ThemeStyle.FRAME, ThemeStyle.DEFAULT).forEachIndexed { round, nextTheme ->
             compose.runOnIdle { shown.value = false }
             compose.waitForIdle()
-            compose.runOnIdle { items.value = emptyList(); shown.value = true }
+            compose.runOnIdle { items.value = emptyList(); theme.value = nextTheme; shown.value = true }
             compose.waitForIdle()
             assertEquals(before, saved)
             compose.runOnIdle { items.value = initial }

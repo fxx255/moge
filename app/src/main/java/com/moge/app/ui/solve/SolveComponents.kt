@@ -26,6 +26,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -235,6 +236,8 @@ internal fun AnswerSheet(
     val paper = MogeTheme.paper
     val editorial = MogeTheme.editorial
     val answerPaper = if (editorial == null) Modifier.paperCard(MaterialTheme.colorScheme.surface, paper.cardStroke) else Modifier
+    val answerPadding = if (editorial != null || MogeTheme.frame != null) PaddingValues(12.dp)
+        else PaddingValues(start = 40.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
     val motion = MogeTheme.motionEnabled
     val generating = item.state == AnswerState.PREPARING || item.state == AnswerState.STREAMING
     val elapsedMs = rememberAnswerElapsedMs(item.startedAtMs.takeIf { generating }, item.durationMs)
@@ -257,7 +260,7 @@ internal fun AnswerSheet(
             .fillMaxWidth()
             .then(answerPaper)
             .marginLine(paper.marginLine, progress = lineProgress.value)
-            .padding(start = 40.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+            .padding(answerPadding),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         AnswerHeader(item, conversationMode, elapsedMs)

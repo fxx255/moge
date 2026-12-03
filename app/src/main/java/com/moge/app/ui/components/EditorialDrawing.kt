@@ -21,6 +21,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.moge.app.ui.theme.EditorialColors
@@ -78,12 +80,12 @@ internal fun DrawScope.drawEditorialHeader(
     bounds: Size,
     background: Color,
     editorial: EditorialColors,
-    canvas: EditorialCanvasPaint? = null,
+    backdrop: GraphicsLayer? = null,
     position: Offset = Offset.Zero,
 ) {
-    if (canvas == null) drawRect(background, size = bounds)
+    if (backdrop == null) drawRect(background, size = bounds)
     else clipRect(right = bounds.width, bottom = bounds.height) {
-        translate(-position.x, -position.y) { canvas.draw(this) }
+        translate(-position.x, -position.y) { drawLayer(backdrop) }
     }
     val start = EditorialGutter.toPx()
     val stroke = EditorialStroke.toPx()

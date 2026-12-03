@@ -1,18 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 主题图标（Android 13+）：只保留纸框和对勾轮廓，由系统着色 -->
+<!-- Android tints this opaque silhouette with the themed icon foreground color. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="3"
-        android:pathData="M34,30L74,30Q78,30 78,34L78,74Q78,78 74,78L34,78Q30,78 30,74L30,34Q30,30 34,30Z" />
-    <path
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="5"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M43,55L51,63L67,45" />
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M28.91,52.62L42,51.19L50.15,59.97L69.22,33.73L79.44,43.03L51.99,73.35H42.57Z" />
 </vector>
