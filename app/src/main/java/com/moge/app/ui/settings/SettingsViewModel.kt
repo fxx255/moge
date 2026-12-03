@@ -19,6 +19,8 @@ import com.moge.app.data.prefs.Appearance
 import com.moge.app.data.prefs.AppLanguage
 import com.moge.app.data.prefs.AppFont
 import com.moge.app.data.prefs.SettingsRepository
+import com.moge.app.data.prefs.ThemeContrast
+import com.moge.app.data.prefs.ThemeStyle
 import com.moge.app.data.prefs.UserSettings
 import com.moge.app.data.prefs.ListMarkerSettings
 import com.moge.app.domain.SolveMode
@@ -121,6 +123,14 @@ class SettingsViewModel @Inject constructor(
 
     fun setAppearance(value: Appearance) {
         viewModelScope.launch { settings.setAppearance(value) }
+    }
+
+    internal fun setThemeStyle(value: ThemeStyle) {
+        viewModelScope.launch { settings.setThemeStyle(value) }
+    }
+
+    internal fun setThemeContrast(value: ThemeContrast) {
+        viewModelScope.launch { settings.setThemeContrast(value) }
     }
 
     fun setInterfaceLanguage(value: AppLanguage) {

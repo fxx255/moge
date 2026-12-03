@@ -1,0 +1,11 @@
+<resources>
+    <string name="theme_style">Theme style</string>
+    <string name="theme_style_default">Default</string>
+    <string name="theme_style_plain_paper">Plain Paper</string>
+    <string name="theme_style_frame">Frame</string>
+    <string name="theme_mode_light">Light</string>
+    <string name="theme_mode_dark">Dark</string>
+    <string name="theme_contrast">Contrast</string>
+    <string name="theme_contrast_system">Use system contrast</string>
+    <string name="theme_contrast_enhanced">Enhanced contrast</string>
+</resources>

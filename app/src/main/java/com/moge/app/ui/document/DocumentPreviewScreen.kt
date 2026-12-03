@@ -19,9 +19,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.FitScreen
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.UnfoldMore
+import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -71,6 +73,9 @@ internal fun DocumentPreviewScreen(
     val images = state.index?.images.orEmpty()
     val activeImage = images.indexOf(state.locator)
     val extension = state.attachment?.path?.let { File(it).extension.lowercase() }.orEmpty()
+    val isPdf = extension == "pdf"
+    val pdfPage = state.image?.takeIf { isPdf && !state.busy && state.error == null }
+    val zoom = remember(state.attachment?.id, state.locator) { PdfPageViewportState() }
     val unit = when (extension) { "pdf" -> strings.text(R.string.ui_page_73422); "pptx" -> strings.text(R.string.ui_image_9273c); else -> strings.text(R.string.ui_item_64728) }
     var jump by rememberSaveable(state.attachment?.id) { mutableStateOf(false) }
     val title = when {
@@ -91,15 +96,15 @@ internal fun DocumentPreviewScreen(
             Text(strings.text(R.string.ui_original_be08d))
         }
     }) {
-        Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            PreviewFileCard(state)
+        Column(Modifier.weight(1f).fillMaxWidth()) {
+            PreviewFileSummary(state)
             if (extension in setOf("docx", "pptx", "xlsx")) {
                 Text(strings.text(R.string.ui_open_the_original_file_to_see_its_full_layout_123e9),
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (images.isNotEmpty()) {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (activeImage >= 0 && sections.isNotEmpty()) {
                         AssistChip(onClick = { onSection(state.selected) }, label = { Text(strings.text(R.string.ui_back_to_text_e8aa4)) })
@@ -111,26 +116,41 @@ internal fun DocumentPreviewScreen(
                     }
                 }
             }
-            PreviewReadingArea(state, title, Modifier.weight(1f).fillMaxWidth(), onOpenOriginal, onRetry)
+            if (pdfPage != null) {
+                PdfPageViewport(pdfPage, zoom, strings.text(R.string.ui_document_page_b76ed),
+                    Modifier.weight(1f).fillMaxWidth().padding(horizontal = 4.dp))
+            } else {
+                PreviewReadingArea(state, title, Modifier.weight(1f).fillMaxWidth().padding(horizontal = if (isPdf) 4.dp else 12.dp),
+                    onOpenOriginal, onRetry)
+            }
             if (sections.isNotEmpty()) {
-                Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.fillMaxWidth()) {
-                    Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { onSection(state.selected - 1) }, enabled = state.selected > 0) {
-                            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, strings.text(R.string.ui_previous_1_s_38040, unit))
-                        }
-                        TextButton(onClick = { jump = true }, modifier = Modifier.weight(1f)) {
-                            Text(strings.text(R.string.ui_1_s_2_s_3_s_89d8c, state.selected + 1, sections.size, unit), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Spacer(Modifier.width(6.dp))
-                            Icon(Icons.Outlined.UnfoldMore, null, Modifier.size(16.dp))
-                        }
-                        IconButton(onClick = { onSection(state.selected + 1) }, enabled = state.selected < sections.lastIndex) {
-                            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, strings.text(R.string.ui_next_1_s_ff391, unit))
+                Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                    Column {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { onSection(state.selected - 1) }, enabled = state.selected > 0) {
+                                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, strings.text(R.string.ui_previous_1_s_38040, unit))
+                            }
+                            TextButton(onClick = { jump = true }, modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 4.dp)) {
+                                Text(strings.text(R.string.ui_1_s_2_s_3_s_89d8c, state.selected + 1, sections.size, unit),
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Spacer(Modifier.width(4.dp))
+                                Icon(Icons.Outlined.UnfoldMore, null, Modifier.size(16.dp))
+                            }
+                            IconButton(onClick = { onSection(state.selected + 1) }, enabled = state.selected < sections.lastIndex) {
+                                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, strings.text(R.string.ui_next_1_s_ff391, unit))
+                            }
+                            if (isPdf) {
+                                IconButton(onClick = { zoom.toggleZoom() }, enabled = pdfPage != null) {
+                                    Icon(if (zoom.zoomed) Icons.Outlined.FitScreen else Icons.Outlined.ZoomIn,
+                                        strings.text(if (zoom.zoomed) R.string.document_fit_width else R.string.ui_zoom_preview_d06b6))
+                                }
+                            }
                         }
                     }
                 }
             }
-            Spacer(Modifier.height(2.dp))
         }
     }
     if (jump && sections.isNotEmpty()) {
@@ -141,26 +161,20 @@ internal fun DocumentPreviewScreen(
 }
 
 @Composable
-private fun PreviewFileCard(state: DocumentPreviewUiState) {
+private fun PreviewFileSummary(state: DocumentPreviewUiState) {
     val strings = rememberAppStrings()
     val document = state.attachment
     val (icon, kind) = documentIcon(document?.path.orEmpty(), strings)
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.extraLarge,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.medium, modifier = Modifier.size(44.dp)) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(icon, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                }
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(document?.name ?: if (state.busy) strings.text(R.string.ui_loading_document_d4405) else strings.text(R.string.ui_document_49dea),
-                    style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("preview-file-name"))
-                document?.let {
-                    Text("$kind · ${formatBytes(it.bytes)}", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.weight(1f)) {
+            Text(document?.name ?: if (state.busy) strings.text(R.string.ui_loading_document_d4405) else strings.text(R.string.ui_document_49dea),
+                style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("preview-file-name"))
+            document?.let {
+                Text("$kind · ${formatBytes(it.bytes)}", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

@@ -35,6 +35,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
@@ -53,6 +55,7 @@ import com.moge.app.ui.photo.THUMB_MAX_PX
 import com.moge.app.ui.photo.Thumbnail
 import com.moge.app.ui.photo.rememberThumbnail
 import com.moge.app.ui.theme.MogeTheme
+import com.moge.app.ui.theme.PaperTextColors
 import com.moge.app.domain.ConversationExportSource
 import com.moge.app.ui.export.ConversationPdfDialog
 import java.time.ZoneId
@@ -234,8 +237,22 @@ internal fun HistoryContent(
         }
     }
     if (deleteOpen && state.selecting) {
+        val editorial = MogeTheme.editorial
+        val frame = MogeTheme.frame
+        val shape = AlertDialogDefaults.shape
+        val dialogStyle = when {
+            frame != null -> Modifier
+                .shadow(frame.dialogElevation, shape)
+                .border(frame.cardBorderWidth, MaterialTheme.colorScheme.outline, shape)
+            editorial == null -> Modifier
+            editorial.enhanced -> Modifier.border(1.dp, editorial.outline, shape)
+            else -> Modifier.shadow(EditorialDialogElevation, shape)
+        }
         AlertDialog(
             onDismissRequest = { deleteOpen = false },
+            modifier = dialogStyle,
+            containerColor = if (editorial != null || frame != null) MaterialTheme.colorScheme.surface
+                else AlertDialogDefaults.containerColor,
             title = { Text(strings.text(R.string.ui_delete_1_s_conversations_a9236, state.selectedIds.size)) },
             text = { Text(strings.text(R.string.ui_conversations_and_messages_will_be_permanently_deleted_saved_fd14f)) },
             confirmButton = { TextButton(onClick = { deleteOpen = false; onDelete() }, enabled = !state.busy) {
@@ -317,13 +334,29 @@ private fun HistoryCard(
     val strings = rememberAppStrings()
     val shape = RoundedCornerShape(8.dp)
     val conversation = entry.conversation
+    val editorial = MogeTheme.editorial
+    val frame = MogeTheme.frame
+    val colors = MaterialTheme.colorScheme
+    val background = when {
+        editorial != null -> if (selected) colors.surfaceVariant else Color.Transparent
+        selected -> colors.primaryContainer
+        else -> colors.surface
+    }
+    val indexStyle = when {
+        editorial != null -> Modifier.editorialHistoryRow(editorial, selected)
+        frame != null && selected -> Modifier.frameSelection(colors.primary, frame)
+        frame != null -> Modifier.border(frame.cardBorderWidth, colors.outline, shape)
+        selected -> Modifier.border(2.dp, colors.primary, shape)
+        else -> Modifier
+    }
+    val statusInk = PaperTextColors.metadata
     TapedPaperCard(modifier.clickable(enabled = !busy, role = if (selecting) Role.Checkbox else Role.Button,
         onClickLabel = if (selecting) strings.text(R.string.ui_toggle_selection_bcab7) else strings.text(R.string.ui_open_conversation_11408), onClick = onClick)
         .semantics(mergeDescendants = true) { if (selecting) this.selected = selected }, showTape = showTape) { cardModifier ->
         Column(
             cardModifier.heightIn(min = 48.dp).clip(shape)
-                .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
-                .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
+                .background(background)
+                .then(indexStyle)
                 .padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (conversation.coverImage.isNotBlank()) HistoryCover(thumbnail)
@@ -335,28 +368,29 @@ private fun HistoryCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (conversation.conversationMode == "CHAT") {
                     Icon(Icons.AutoMirrored.Outlined.Chat, strings.text(R.string.ui_chat_3ddf6),
-                        Modifier.padding(end = 6.dp).size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                        Modifier.padding(end = 6.dp).size(18.dp), tint = statusInk)
                 }
                 Text(conversation.title, style = MaterialTheme.typography.titleMedium, maxLines = 3,
-                    overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface,
+                    overflow = TextOverflow.Ellipsis,
+                    color = if (frame != null && selected) colors.onPrimaryContainer else colors.onSurface,
                     modifier = Modifier.weight(1f))
                 Icon(if (selected) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
                     null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 4.dp).size(24.dp).alpha(if (selecting) 1f else 0f))
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(category, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+                Text(category, style = MaterialTheme.typography.labelMedium, color = statusInk,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Text(retention, style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (entry.favoriteCount > 0) Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Icon(Icons.Outlined.Bookmark, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                Icon(Icons.Outlined.Bookmark, null, Modifier.size(16.dp), tint = statusInk)
                 Text(strings.text(R.string.ui_1_s_saved_answers_27f1b, entry.favoriteCount), style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary)
+                    color = statusInk)
             }
-            if (conversation.pinned) Text(strings.text(R.string.ui_pinned_d7d97), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            if (conversation.pinned) Text(strings.text(R.string.ui_pinned_d7d97), style = MaterialTheme.typography.labelMedium, color = statusInk)
             Text(conversation.updatedAt.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm")),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (!generating && entry.requestStatus in setOf("INTERRUPTED", "CANCELLED")) {
@@ -364,7 +398,7 @@ private fun HistoryCard(
                     color = MaterialTheme.colorScheme.error)
             }
             if (generating || entry.requestStatus in setOf("PREPARING", "RUNNING")) Text(strings.text(R.string.ui_generating_5f576), style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                color = statusInk, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
     }
 }

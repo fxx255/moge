@@ -1,0 +1,11 @@
+<resources>
+    <string name="theme_style">テーマのスタイル</string>
+    <string name="theme_style_default">デフォルト</string>
+    <string name="theme_style_plain_paper">素箋</string>
+    <string name="theme_style_frame">枠線</string>
+    <string name="theme_mode_light">ライト</string>
+    <string name="theme_mode_dark">ダーク</string>
+    <string name="theme_contrast">コントラスト</string>
+    <string name="theme_contrast_system">システムのコントラストに従う</string>
+    <string name="theme_contrast_enhanced">コントラストを強調</string>
+</resources>

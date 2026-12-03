@@ -1,0 +1,14 @@
+<resources>
+    <string name="document_citations">添付ファイルの参照</string>
+    <string name="document_citation_count">引用 %1$d 件</string>
+    <string name="document_citation_pages">引用ページ</string>
+    <string name="document_citation_locations">引用箇所</string>
+    <string name="document_citation_close">引用箇所を閉じる</string>
+    <string name="document_citation_recent">前回選択した箇所</string>
+    <string name="document_citation_page">%1$d ページ</string>
+    <string name="document_citation_section">セクション %1$d</string>
+    <string name="document_citation_slide">スライド %1$d</string>
+    <string name="document_citation_sheet">シート %1$d</string>
+    <string name="document_citation_table">表 %1$d</string>
+    <string name="document_fit_width">幅に合わせる</string>
+</resources>

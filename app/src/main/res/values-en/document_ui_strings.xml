@@ -1,0 +1,14 @@
+<resources>
+    <string name="document_citations">Attachment citations</string>
+    <string name="document_citation_count">Citations (%1$d)</string>
+    <string name="document_citation_pages">Cited pages</string>
+    <string name="document_citation_locations">Cited locations</string>
+    <string name="document_citation_close">Close cited locations</string>
+    <string name="document_citation_recent">Last selected</string>
+    <string name="document_citation_page">Page %1$d</string>
+    <string name="document_citation_section">Section %1$d</string>
+    <string name="document_citation_slide">Slide %1$d</string>
+    <string name="document_citation_sheet">Sheet %1$d</string>
+    <string name="document_citation_table">Table %1$d</string>
+    <string name="document_fit_width">Fit width</string>
+</resources>

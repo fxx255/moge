@@ -10,10 +10,6 @@ import android.net.Uri
 import android.os.Bundle
 import android.util.Base64
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.*
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -25,8 +21,8 @@ import com.moge.app.data.prefs.ListMarkerSettings
 import com.moge.app.data.prefs.UserSettings
 import com.moge.app.data.prefs.Appearance
 import com.moge.app.data.prefs.SettingsRepository
-import com.moge.app.ui.theme.MogeTheme
-import com.moge.app.ui.theme.usesChalk
+import com.moge.app.ui.theme.WindowAppearance
+import com.moge.app.ui.theme.setThemedContent
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -38,15 +34,8 @@ class DocumentPreviewActivity : ComponentActivity() {
         val path = intent.getStringExtra("path") ?: return finish()
         val locator = intent.getStringExtra("locator").orEmpty()
         val settings = SettingsRepository(applicationContext)
-        setContent {
-            val prefs by settings.settings.collectAsStateWithLifecycle(initialValue = UserSettings())
-            DocumentPreviewTheme(settings.appearance, font = prefs.font, language = prefs.interfaceLanguage,
-                bodyTextSizeSp = prefs.bodyTextSizeSp, uiScalePercent = prefs.uiScalePercent,
-                listMarkers = prefs.listMarkers, onSystemBars = { chalk ->
-                val style = if (chalk) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-                    else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
-                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
-            }) { DocumentPreview(path, locator, onClose = ::finish) }
+        setThemedContent(settings) {
+            DocumentPreview(path, locator, onClose = ::finish)
         }
     }
 
@@ -79,13 +68,9 @@ internal fun DocumentPreviewTheme(
     content: @Composable () -> Unit,
 ) {
     val selected by appearance.collectAsStateWithLifecycle(initialValue = Appearance.SYSTEM)
-    val chalk = usesChalk(selected, isSystemInDarkTheme())
-    DisposableEffect(chalk) {
-        onSystemBars(chalk)
-        onDispose { }
-    }
-    MogeTheme(appearance = selected, font = font, language = language,
-        bodyTextSizeSp = bodyTextSizeSp, uiScalePercent = uiScalePercent, listMarkers = listMarkers, content = content)
+    WindowAppearance(UserSettings(appearance = selected, font = font, interfaceLanguage = language,
+        bodyTextSizeSp = bodyTextSizeSp, uiScalePercent = uiScalePercent, listMarkers = listMarkers),
+        onSystemBars = onSystemBars, content = content)
 }
 
 @Composable
@@ -126,7 +111,9 @@ private fun DocumentPreview(path: String, initialLocator: String, onClose: () ->
         try {
             val result = withContext(Dispatchers.IO) {
                 val file = store.ownedFile(doc.path)
-                if (file.extension.equals("pdf", true) || locator in index?.images.orEmpty()) {
+                if (file.extension.equals("pdf", true)) {
+                    "" to DocumentReader.previewPdfPage(file, locator)
+                } else if (locator in index?.images.orEmpty()) {
                     val encoded = DocumentReader.image(context, file, locator).substringAfter(',')
                     val bytes = Base64.decode(encoded, Base64.DEFAULT)
                     "" to (BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: error(strings.text(R.string.ui_could_not_read_page_image_d7b03)))

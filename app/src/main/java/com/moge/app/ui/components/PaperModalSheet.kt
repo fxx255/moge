@@ -37,10 +37,17 @@ internal fun PaperModalSheet(
         GridPaper(modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().safeDrawingPadding().padding(bottom = 12.dp)) {
                 PaperStripHeader(progress = { 0f }, showUnderlay = false, active = true) {
-                    Row(Modifier.fillMaxWidth().heightIn(min = PaperHeaderMinHeight)
+                    Row(Modifier.fillMaxWidth().frameHeaderCorners().heightIn(min = PaperHeaderMinHeight)
                         .padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        HighlightedTitle(title, modifier = Modifier.weight(1f),
-                            style = paperHeaderTitleStyle(), maxLines = 1)
+                        if (MogeTheme.frame == null) {
+                            HighlightedTitle(title, modifier = Modifier.weight(1f),
+                                style = paperHeaderTitleStyle(), maxLines = 1)
+                        } else {
+                            FrameHeaderTitleSlot(Modifier.weight(1f)) {
+                                HighlightedTitle(title, modifier = Modifier.measureFrameTitle(),
+                                    style = paperHeaderTitleStyle(), maxLines = 1)
+                            }
+                        }
                         PaperHeaderIconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, closeLabel) }
                     }
                 }

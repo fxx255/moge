@@ -19,9 +19,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import com.moge.app.ui.theme.MogeTheme
+import com.moge.app.ui.theme.PaperHeaderColors
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
@@ -118,43 +119,60 @@ internal fun navigationPaperHeader(targetTilt: Float, showUnderlay: Boolean, zIn
 internal fun PaperNavigationLayers(content: @Composable () -> Unit) {
     val scope = remember { PaperNavigationScope() }
     val paper = MogeTheme.paper
-    val line = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-    val shadow = Color.Black.copy(alpha = if (paper.isChalk) 0.18f else 0.1f)
-    Box(Modifier.fillMaxSize().gridPaper(MaterialTheme.colorScheme.background, paper.grid)
+    val editorial = MogeTheme.editorial
+    val frame = MogeTheme.frame
+    val background = MaterialTheme.colorScheme.background
+    val line = PaperHeaderColors.outline
+    val shadow = PaperHeaderColors.shadow
+    val sheet = when {
+        frame != null -> Modifier.frameCanvas(background, frame)
+        editorial == null -> Modifier.gridPaper(background, paper.grid)
+        else -> Modifier
+    }
+    Box(Modifier.fillMaxSize().then(sheet)
         .onGloballyPositioned { scope.origin = it.positionInRoot() }
-        .drawWithContent {
-            // Keep a measured source until the destination has been placed. Paper is
-            // drawn once, independently of either page's ink or enter/exit animation.
-            val activeHeader = scope.headers.keys.lastOrNull { it.active() }
-            val header = activeHeader?.takeIf { it.size != Size.Zero }
-                ?: if (activeHeader != null) scope.headers.keys.lastOrNull { it.size != Size.Zero } else null
-            val (tilt, underlayAlpha) = scope.effectivePose()
-            val progress = ((tilt + 2f) / 4f).coerceIn(0f, 1f)
-            if (header != null) {
-                val offset = header.position - scope.origin
-                translate(offset.x, offset.y) {
-                    drawPaperUnderlay(header.size, tilt, paper.headerUnderlay, line, underlayAlpha)
+        .drawWithCache {
+            val canvas = editorial?.let { EditorialCanvasPaint(size, background, it) }
+            onDrawWithContent {
+                canvas?.draw(this)
+                // Keep a measured source until the destination has been placed. Paper is
+                // drawn once, independently of either page's ink or enter/exit animation.
+                val activeHeader = scope.headers.keys.lastOrNull { it.active() }
+                val header = activeHeader?.takeIf { it.size != Size.Zero }
+                    ?: if (activeHeader != null) scope.headers.keys.lastOrNull { it.size != Size.Zero } else null
+                val (tilt, underlayAlpha) = scope.effectivePose()
+                val progress = ((tilt + 2f) / 4f).coerceIn(0f, 1f)
+                if (header != null && editorial == null && frame == null) {
+                    val offset = header.position - scope.origin
+                    translate(offset.x, offset.y) {
+                        drawPaperUnderlay(header.size, tilt, paper.headerUnderlay, line, underlayAlpha)
+                    }
                 }
-            }
-            drawContent()
-            fun front() {
-                if (header == null) return
-                val offset = header.position - scope.origin
-                translate(offset.x, offset.y - paperHeaderLift(progress)) {
-                    drawPaperFront(header.size, progress, paper.headerPaper, line, shadow)
+                drawContent()
+                fun front() {
+                    if (header == null) return
+                    val offset = header.position - scope.origin
+                    val position = Offset(offset.x, offset.y - paperHeaderLift(progress))
+                    translate(position.x, position.y) {
+                        when {
+                            frame != null -> drawRect(background, size = header.size)
+                            editorial != null -> drawEditorialHeader(header.size, background, editorial, canvas, position)
+                            else -> drawPaperFront(header.size, progress, paper.headerPaper, line, shadow)
+                        }
+                    }
                 }
-            }
-            var frontDrawn = false
-            scope.controls.keys.sortedBy { it.zIndex }.forEach { control ->
-                if (control.headerInk && header == null) return@forEach
-                if (!frontDrawn && control.zIndex >= (header?.zIndex ?: 1f)) {
-                    front(); frontDrawn = true
+                var frontDrawn = false
+                scope.controls.keys.sortedBy { it.zIndex }.forEach { control ->
+                    if (control.headerInk && header == null) return@forEach
+                    if (!frontDrawn && control.zIndex >= (header?.zIndex ?: 1f)) {
+                        front(); frontDrawn = true
+                    }
+                    val offset = control.position - scope.origin
+                    control.layer.alpha = control.alpha().coerceIn(0f, 1f)
+                    translate(offset.x + control.offsetX(), offset.y) { drawLayer(control.layer) }
                 }
-                val offset = control.position - scope.origin
-                control.layer.alpha = control.alpha().coerceIn(0f, 1f)
-                translate(offset.x + control.offsetX(), offset.y) { drawLayer(control.layer) }
+                if (!frontDrawn) front()
             }
-            if (!frontDrawn) front()
         }) {
         CompositionLocalProvider(LocalPaperNavigationScope provides scope) { content() }
     }

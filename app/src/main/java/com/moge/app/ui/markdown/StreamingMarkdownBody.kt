@@ -1,5 +1,8 @@
 package com.moge.app.ui.markdown
 
+import com.moge.app.ui.theme.markdownMarkerAccent
+import com.moge.app.ui.theme.markdownSelectionAlpha
+
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.SpannedString
@@ -64,8 +67,11 @@ internal fun StreamingMarkdownBody(
     val displayed = remember(renderedContent, snapshot.visibleEnd) {
         renderedContent.take(snapshot.visibleEnd.coerceIn(0, renderedContent.length)).trimEnd('\r', '\n')
     }
-    val seen = remember(displayed) { mutableSetOf<String>() }
-    val segments = remember(displayed) { splitFigureSegments(displayed, 512, seen) }
+    val answer = remember(displayed, streaming) {
+        if (streaming) AnswerCitations(displayed) else splitAnswerCitations(displayed)
+    }
+    val seen = remember(answer.body) { mutableSetOf<String>() }
+    val segments = remember(answer.body) { splitFigureSegments(answer.body, 512, seen) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             segments.forEachIndexed { index, segment ->
                 if (segment.figureIndex != null) {
@@ -104,6 +110,7 @@ internal fun StreamingMarkdownBody(
                 }
             }
         }
+        DocumentCitationFooter(answer.documents)
     }
 }
 
@@ -118,7 +125,8 @@ internal fun StreamingMarkdownChunk(snapshot: StreamingMarkdownSnapshot, animate
     val selectionScrollHost = LocalSelectionScrollHost.current
     val textColor = MaterialTheme.colorScheme.onSurface.toArgb()
     val linkColor = MaterialTheme.colorScheme.primary.toArgb()
-    val markerColor = com.moge.app.ui.theme.listMarkerAccent(com.moge.app.ui.theme.MogeTheme.paper.isChalk)
+    val markerColor = markdownMarkerAccent()
+    val selectionAlpha = markdownSelectionAlpha()
     val listMarkers = com.moge.app.ui.theme.LocalListMarkerSettings.current
     val surface = MaterialTheme.colorScheme.surface.toArgb()
     val typeface = LocalAppTypeface.current
@@ -130,7 +138,7 @@ internal fun StreamingMarkdownChunk(snapshot: StreamingMarkdownSnapshot, animate
     reveal.enabled = animate
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val width = if (constraints.hasBoundedWidth) constraints.maxWidth else 0
-        key(typeface, locale, textColor, linkColor, markerColor, listMarkers, surface, fontSize, selectionScrollHost) {
+        key(typeface, locale, textColor, linkColor, markerColor, listMarkers, surface, selectionAlpha, fontSize, selectionScrollHost) {
             // Prepared ink is installed on a native TextView and starts a platform animator.
             val scope = rememberCoroutineScope { Dispatchers.Main.immediate }
             val preparation = remember(scope) { StreamingPrefixPreparation(scope) }
@@ -138,7 +146,7 @@ internal fun StreamingMarkdownChunk(snapshot: StreamingMarkdownSnapshot, animate
             AndroidView(modifier = Modifier.fillMaxWidth().clipToBounds()
                 .onGloballyPositioned { readingBlock?.coordinates = it }, factory = { context ->
                 createMarkdownTextView(context, textColor, linkColor, markerColor = markerColor, fontSizePx = fontSize, listMarkers = listMarkers,
-                    selectionScrollHost = selectionScrollHost, selectionSurfaceColor = surface,
+                    selectionScrollHost = selectionScrollHost, selectionSurfaceColor = surface, selectionAlpha = selectionAlpha,
                     bodyTypeface = typeface, inkReveal = reveal, incrementalUpdates = true).also {
                     it.setSpannableFactory(StreamingTextBufferFactory)
                     readingBlock?.view = it

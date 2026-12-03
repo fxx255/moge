@@ -1,0 +1,14 @@
+<resources>
+    <string name="document_citations">附件引用</string>
+    <string name="document_citation_count">%1$d 處引用</string>
+    <string name="document_citation_pages">引用頁碼</string>
+    <string name="document_citation_locations">引用位置</string>
+    <string name="document_citation_close">關閉引用位置</string>
+    <string name="document_citation_recent">上次選擇</string>
+    <string name="document_citation_page">第 %1$d 頁</string>
+    <string name="document_citation_section">第 %1$d 節</string>
+    <string name="document_citation_slide">第 %1$d 張投影片</string>
+    <string name="document_citation_sheet">工作表 %1$d</string>
+    <string name="document_citation_table">表格 %1$d</string>
+    <string name="document_fit_width">配合寬度</string>
+</resources>

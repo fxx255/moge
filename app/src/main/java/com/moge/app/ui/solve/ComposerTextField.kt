@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 
 /** State-based editing lets Android paste image content without inserting its URI as text. */
 @Composable
@@ -85,7 +86,7 @@ internal fun ComposerTextField(
                 singleLine = false,
                 visualTransformation = VisualTransformation.None,
                 interactionSource = interaction,
-                placeholder = { Text(placeholder) },
+                placeholder = { Text(placeholder, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = Color.Transparent,
                     unfocusedContainerColor = Color.Transparent,

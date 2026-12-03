@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.TextStyle
 import com.moge.app.ui.theme.MogeTheme
+import com.moge.app.ui.theme.PaperHeaderColors
 
 internal val PaperHeaderMinHeight = 54.dp
 internal val PaperHeaderContentGap = 20.dp
@@ -49,8 +50,11 @@ internal fun PaperStripHeader(
     content: @Composable () -> Unit,
 ) {
     val paper = MogeTheme.paper
-    val line = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-    val shadow = Color.Black.copy(alpha = if (paper.isChalk) 0.18f else 0.1f)
+    val editorial = MogeTheme.editorial
+    val frame = MogeTheme.frame
+    val background = MaterialTheme.colorScheme.background
+    val line = PaperHeaderColors.outline
+    val shadow = PaperHeaderColors.shadow
     val navigation = LocalPaperNavigationScope.current
     val page = LocalPaperPageMotion.current
     val headerActive = active ?: page.active
@@ -59,8 +63,8 @@ internal fun PaperStripHeader(
     val poseProgress = { navigation?.effectivePose()?.first?.let { ((it + 2f) / 4f).coerceIn(0f, 1f) }
         ?: progress().coerceIn(0f, 1f) }
     Box(modifier.testTag("paper-strip-header").padding(top = PaperHeaderTopGap)) {
-        if (navigation == null && showUnderlay) Box(Modifier.matchParentSize().drawBehind {
-            drawPaperUnderlay(size, underlayTilt * (2f * progress().coerceIn(0f, 1f) - 1f),
+        if (navigation == null && showUnderlay && frame == null) Box(Modifier.matchParentSize().drawBehind {
+            if (editorial == null) drawPaperUnderlay(size, underlayTilt * (2f * progress().coerceIn(0f, 1f) - 1f),
                 paper.headerUnderlay, line)
         })
         Box(Modifier.fillMaxWidth().onGloballyPositioned {
@@ -74,7 +78,11 @@ internal fun PaperStripHeader(
                 }
                 .graphicsLayer { translationY = -paperHeaderLift(poseProgress()) }
                 .then(if (navigation == null) Modifier.drawBehind {
-                    drawPaperFront(size, poseProgress(), paper.headerPaper, line, shadow)
+                    when {
+                        frame != null -> drawRect(background)
+                        editorial != null -> drawEditorialHeader(size, background, editorial)
+                        else -> drawPaperFront(size, poseProgress(), paper.headerPaper, line, shadow)
+                    }
                 } else Modifier)) { content() }
         }
     }

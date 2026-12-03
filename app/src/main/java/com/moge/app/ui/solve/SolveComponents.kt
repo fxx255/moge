@@ -55,6 +55,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,8 +64,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -91,7 +94,11 @@ import com.moge.app.ui.photo.PhotoThumb
 import com.moge.app.ui.photo.PhotoOverlayIconButton
 import com.moge.app.ui.photo.QuestionPhoto
 import com.moge.app.ui.markdown.StreamingMarkdownBody
+import com.moge.app.ui.theme.ConversationComposerStyle
+import com.moge.app.ui.components.editorialQuote
+import androidx.compose.ui.graphics.Color
 import com.moge.app.ui.theme.MogeTheme
+import com.moge.app.ui.theme.PaperTextColors
 import com.moge.app.ui.theme.MonoFamily
 
 /** 输入框上方的快捷追问。 */
@@ -103,12 +110,16 @@ internal fun Modifier.liveRegion(): Modifier = semantics { liveRegion = LiveRegi
 @Composable
 internal fun QuestionCard(item: SolveItem.Question, onOpenImages: (List<String>, Int) -> Unit) {
     val strings = rememberAppStrings()
+    val editorial = MogeTheme.editorial
+    val paper = MogeTheme.paper
+    val card = if (editorial != null) Modifier.paperCard(paper.stickyNote, Color.Transparent).editorialQuote(editorial)
+        else Modifier.paperCard(MaterialTheme.colorScheme.surface, paper.cardStroke)
     Box(Modifier.fillMaxWidth()) {
         Column(
             Modifier
                 .fillMaxWidth()
                 .padding(top = 8.dp)
-                .paperCard(MaterialTheme.colorScheme.surface, MogeTheme.paper.cardStroke)
+                .then(card)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -222,6 +233,8 @@ internal fun AnswerSheet(
 ) {
     val strings = rememberAppStrings()
     val paper = MogeTheme.paper
+    val editorial = MogeTheme.editorial
+    val answerPaper = if (editorial == null) Modifier.paperCard(MaterialTheme.colorScheme.surface, paper.cardStroke) else Modifier
     val motion = MogeTheme.motionEnabled
     val generating = item.state == AnswerState.PREPARING || item.state == AnswerState.STREAMING
     val elapsedMs = rememberAnswerElapsedMs(item.startedAtMs.takeIf { generating }, item.durationMs)
@@ -242,7 +255,7 @@ internal fun AnswerSheet(
     Column(
         Modifier
             .fillMaxWidth()
-            .paperCard(MaterialTheme.colorScheme.surface, paper.cardStroke)
+            .then(answerPaper)
             .marginLine(paper.marginLine, progress = lineProgress.value)
             .padding(start = 40.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -257,7 +270,7 @@ internal fun AnswerSheet(
             ScratchPad(item.id, item.reasoning, thinking = item.text.isEmpty(), elapsedMs = elapsedMs)
         }
         if (showSummary) {
-            Text(strings.text(R.string.ui_answer_8784e), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Text(strings.text(R.string.ui_answer_8784e), style = MaterialTheme.typography.labelLarge, color = PaperTextColors.answerLabel)
             if (foldable) StreamingMarkdownBody(summary, streaming = generating, imagePaths = item.figurePaths,
                 appendUnreferencedImages = false, onImageClick = onOpenImages)
         }
@@ -463,9 +476,21 @@ internal fun FollowUpBar(
     val strings = rememberAppStrings()
     val motionEnabled = MogeTheme.motionEnabled
     val navigationPaper = LocalPaperNavigationScope.current
+    var composerHeightPx by remember { mutableIntStateOf(0) }
+    val shadowStrength = when {
+        MogeTheme.enhancedContrast || MogeTheme.frame != null -> 0f
+        MogeTheme.editorial != null -> ConversationComposerStyle.editorialShadowStrength
+        else -> 1f
+    }
     val elevation by androidx.compose.animation.core.animateDpAsState(
-        if (switchingPage && swipeProgress == null && motionEnabled) 14.dp else 8.dp,
-        tween(if (MogeTheme.motionEnabled) 160 else 0), label = "composer-page-shadow")
+        if (switchingPage && swipeProgress == null && motionEnabled) {
+            ConversationComposerStyle.pageSwitchElevation
+        } else {
+            ConversationComposerStyle.restingElevation
+        },
+        tween(if (motionEnabled) ConversationComposerStyle.shadowAnimationMillis else 0),
+        label = "composer-page-shadow",
+    )
     val drift by androidx.compose.animation.core.animateDpAsState(
         if (switchingPage && swipeProgress == null && motionEnabled) PaperControlHorizontalTravel * swipeDirection.coerceIn(-1, 1) else 0.dp,
         tween(if (MogeTheme.motionEnabled) 160 else 0), label = "composer-page-drift")
@@ -493,13 +518,23 @@ internal fun FollowUpBar(
                     } else null
                     translationX = if (depth != null) PaperControlHorizontalTravel.toPx() * swipeDirection * depth else drift.toPx()
                     translationY = if (motionEnabled) PaperControlVerticalTravel.toPx() * scrollSway() else 0f
-                    shadowElevation = if (depth != null) (8.dp.toPx() + 6.dp.toPx() * depth) else elevation.toPx()
-                    shape = RoundedCornerShape(32.dp)
+                    shadowElevation = shadowStrength * if (depth != null) {
+                        ConversationComposerStyle.restingElevation.toPx() +
+                            ConversationComposerStyle.swipeElevationDelta.toPx() * depth
+                    } else {
+                        elevation.toPx()
+                    }
+                    shape = RoundedCornerShape(ConversationComposerStyle.cornerRadius)
                 }
-                .paperCard(MaterialTheme.colorScheme.surface, MogeTheme.paper.cardStroke, radius = 32.dp),
+                .paperCard(
+                    MaterialTheme.colorScheme.surface,
+                    MogeTheme.paper.cardStroke,
+                    radius = ConversationComposerStyle.cornerRadius,
+                ),
         ) {
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 4.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                Modifier.fillMaxWidth().onSizeChanged { composerHeightPx = it.height }
+                    .heightIn(min = 64.dp).padding(start = 4.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ComposerTextField(
@@ -519,6 +554,7 @@ internal fun FollowUpBar(
                     onTakePhoto = onTakePhoto,
                     onPickPhotos = onPickPhotos,
                     onPickDocument = onPickDocument,
+                    composerHeight = with(LocalDensity.current) { composerHeightPx.toDp() },
                 )
                 if (state.generating) {
                     FilledIconButton(onClick = onStop,

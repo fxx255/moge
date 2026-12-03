@@ -11,8 +11,10 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.moge.app.domain.SolveMode
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -55,7 +57,20 @@ data class UserSettings(
 class SettingsRepository internal constructor(private val store: DataStore<Preferences>) {
     @Inject constructor(@ApplicationContext context: Context) : this(context.settingsDataStore)
 
-    val settings: Flow<UserSettings> = store.data.map { prefs ->
+    val settings: Flow<UserSettings> = store.data.map(::readSettings)
+
+    internal val themedSettings: Flow<ThemedSettings> = store.data.map { prefs ->
+        ThemedSettings(
+            readSettings(prefs),
+            ThemePreferences(ThemeStyle.fromPreference(prefs[KEY_THEME_STYLE]),
+                ThemeContrast.fromPreference(prefs[KEY_THEME_CONTRAST])),
+        )
+    }.catch { error ->
+        if (error !is IOException) throw error
+        emit(ThemedSettings(UserSettings(), ThemePreferences()))
+    }
+
+    private fun readSettings(prefs: Preferences): UserSettings =
         UserSettings(
             interfaceLanguage = AppLanguage.fromName(prefs[KEY_INTERFACE_LANGUAGE]),
             answerLanguage = AppLanguage.fromName(prefs[KEY_ANSWER_LANGUAGE]),
@@ -84,8 +99,6 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             historyRetentionDays = (prefs[KEY_HISTORY_RETENTION_DAYS] ?: UserSettings.DEFAULT_HISTORY_RETENTION_DAYS)
                 .coerceIn(1, UserSettings.MAX_HISTORY_RETENTION_DAYS),
         )
-    }
-
     val appearance: Flow<Appearance> = settings.map { it.appearance }
 
     /** 一次性读取当前快照，供模型客户端、生成管理器等非 UI 调用方使用。 */
@@ -93,6 +106,14 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
 
     suspend fun setAppearance(value: Appearance) {
         store.edit { it[KEY_APPEARANCE] = value.name }
+    }
+
+    internal suspend fun setThemeStyle(value: ThemeStyle) {
+        store.edit { it[KEY_THEME_STYLE] = value.preference }
+    }
+
+    internal suspend fun setThemeContrast(value: ThemeContrast) {
+        store.edit { it[KEY_THEME_CONTRAST] = value.preference }
     }
 
     suspend fun setInterfaceLanguage(value: AppLanguage) {
@@ -176,6 +197,8 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val KEY_LIST_MARKER_INDENT = intPreferencesKey("list_marker_indent_percent")
         const val MAX_NICKNAME_CHARS = 16
         val KEY_APPEARANCE = stringPreferencesKey("appearance")
+        val KEY_THEME_STYLE = stringPreferencesKey("theme_style")
+        val KEY_THEME_CONTRAST = stringPreferencesKey("theme_contrast")
         val KEY_SOLVE_MODE = stringPreferencesKey("default_solve_mode")
         val KEY_WEB_SEARCH = booleanPreferencesKey("web_search_enabled")
         val KEY_NICKNAME = stringPreferencesKey("nickname")

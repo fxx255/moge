@@ -11,7 +11,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import com.moge.app.ui.theme.MogeTheme
+import com.moge.app.ui.theme.PaperTextColors
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
@@ -28,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
@@ -222,18 +225,29 @@ private fun NotebookCard(
     showTape: Boolean = true,
 ) {
     val strings = rememberAppStrings()
+    val colors = MaterialTheme.colorScheme
+    val frame = MogeTheme.frame
     TapedPaperCard(modifier.clickable(enabled = !busy,
         role = if (selecting) Role.Checkbox else Role.Button,
         onClickLabel = if (selecting) strings.text(R.string.ui_toggle_selection_bcab7) else strings.text(R.string.ui_open_saved_item_02dae), onClick = onClick)
         .semantics(mergeDescendants = true) { this.selected = selected }, showTape = showTape) { cardModifier ->
         OutlinedCard(cardModifier,
-            colors = CardDefaults.outlinedCardColors(containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer
-                else MaterialTheme.colorScheme.surface)) {
-            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(entry.title, style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            border = when {
+                frame == null -> CardDefaults.outlinedCardBorder()
+                selected -> BorderStroke(frame.cardBorderWidth, Color.Transparent)
+                else -> BorderStroke(frame.cardBorderWidth, colors.outline)
+            },
+            colors = CardDefaults.outlinedCardColors(containerColor = if (selected) colors.primaryContainer
+                else colors.surface)) {
+            Column(Modifier.fillMaxWidth()
+                .then(if (frame != null && selected) Modifier.frameSelection(colors.primary, frame) else Modifier)
+                .padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val titleColor = if (frame != null && selected) colors.onPrimaryContainer else Color.Unspecified
+                Text(entry.title, style = MaterialTheme.typography.titleMedium, maxLines = 3,
+                    overflow = TextOverflow.Ellipsis, color = titleColor)
                 Text(entry.questionText.ifBlank { entry.questionTranscript }.ifBlank { strings.text(R.string.ui_photo_question_770f1) }, maxLines = 3,
                     overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                Text(category, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                Text(category, style = MaterialTheme.typography.labelMedium, color = PaperTextColors.metadata)
                 Text(entry.updatedAt.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm")),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(if (selected) strings.text(R.string.ui_selected_743aa) else strings.text(R.string.ui_not_selected_53e2d), style = MaterialTheme.typography.labelMedium,

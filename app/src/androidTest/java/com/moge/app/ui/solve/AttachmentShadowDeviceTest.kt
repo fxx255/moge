@@ -8,6 +8,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -18,7 +20,9 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.moge.app.data.prefs.Appearance
+import com.moge.app.ui.theme.LocalPaperMotionEnabled
 import com.moge.app.ui.theme.MogeTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -30,6 +34,49 @@ import java.io.File
 class AttachmentShadowDeviceTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+
+    @Test fun popupKeepsTheSamePivotAndActionSizeWhenInterfaceScaleChanges() {
+        val scale = mutableIntStateOf(100)
+        var documents = 0
+        compose.setContent {
+            MogeTheme(Appearance.PAPER, uiScalePercent = scale.intValue) {
+                CompositionLocalProvider(LocalPaperMotionEnabled provides false) {
+                    Box(Modifier.fillMaxSize().padding(bottom = 40.dp), contentAlignment = Alignment.BottomCenter) {
+                        ComposerAttachmentMenu(true, true, {}, {}, { documents++ },
+                            composerHeight = if (scale.intValue >= 150) 128.dp else 64.dp)
+                    }
+                }
+            }
+        }
+        for (percent in listOf(75, 100, 150, 200)) {
+            compose.runOnIdle { scale.intValue = percent }
+            val trigger = compose.onNodeWithContentDescription("添加附件")
+            val anchor = trigger.fetchSemanticsNode().boundsInWindow.translate(windowOffset(false))
+            trigger.performClick()
+            val pivot = compose.onNodeWithContentDescription("收起附件菜单")
+                .fetchSemanticsNode().boundsInWindow.translate(windowOffset(true))
+            assertEquals("$percent% horizontal pivot", anchor.center.x, pivot.center.x, 1f)
+            assertEquals("$percent% vertical pivot", anchor.center.y, pivot.center.y, 1f)
+            assertEquals("$percent% toggle width", anchor.width, pivot.width, 1f)
+            val file = compose.onNodeWithContentDescription("上传文档")
+            val fileBounds = file.fetchSemanticsNode().boundsInWindow.translate(windowOffset(true))
+            assertEquals("$percent% action width", anchor.width, fileBounds.width, 1f)
+            val composerHeight = anchor.height * (if (percent >= 150) 128f else 64f) / 48f
+            assertTrue("$percent% action must clear the composer", fileBounds.bottom < anchor.center.y - composerHeight / 2)
+            file.performClick()
+            trigger.assertIsDisplayed()
+        }
+        compose.runOnIdle { assertEquals(4, documents) }
+    }
+
+    private fun windowOffset(popup: Boolean): Offset = compose.runOnIdle {
+        val view = if (popup) {
+            WindowInspector.getGlobalWindowViews().single { it.javaClass.simpleName == "PopupLayout" }
+        } else compose.activity.window.decorView
+        val screen = IntArray(2).also(view::getLocationOnScreen)
+        val window = IntArray(2).also(view::getLocationInWindow)
+        Offset((screen[0] - window[0]).toFloat(), (screen[1] - window[1]).toFloat())
+    }
 
     @Test fun shadowExtendsOutsideActionBoundsWhileOpeningAndClosing() {
         compose.setContent { MogeTheme(Appearance.PAPER) {

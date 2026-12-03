@@ -18,6 +18,7 @@ import com.moge.app.data.db.NotebookEntryEntity
 import com.moge.app.data.db.RequestRepository
 import com.moge.app.ui.markdown.AnswerMarkdownBody
 import com.moge.app.ui.photo.PhotoThumb
+import com.moge.app.ui.theme.PaperTextColors
 import com.moge.app.ui.viewer.PhotoViewer
 
 /** 只读取收藏快照；源历史消失后题目、识别文本、公式与图槽仍可完整阅读。 */
@@ -36,7 +37,7 @@ internal fun NotebookEntryDetail(
     val onImage: (List<String>, Int) -> Unit = { paths, index -> viewer = paths to index }
     Column(modifier.verticalScroll(rememberScrollState()).padding(contentPadding).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text(category, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        Text(category, style = MaterialTheme.typography.labelLarge, color = PaperTextColors.metadata)
         Text(strings.text(R.string.ui_question_bfd7c), style = MaterialTheme.typography.titleMedium)
         com.moge.app.ui.document.DocumentCards(RequestRepository.decodePathList(entry.documentPaths))
         if (entry.questionText.isNotBlank()) AnswerMarkdownBody(entry.questionText, emptyList(), onImage)

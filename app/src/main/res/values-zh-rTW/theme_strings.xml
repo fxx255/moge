@@ -1,0 +1,11 @@
+<resources>
+    <string name="theme_style">主題風格</string>
+    <string name="theme_style_default">預設</string>
+    <string name="theme_style_plain_paper">素箋</string>
+    <string name="theme_style_frame">框線</string>
+    <string name="theme_mode_light">淺色</string>
+    <string name="theme_mode_dark">深色</string>
+    <string name="theme_contrast">對比度</string>
+    <string name="theme_contrast_system">對比度跟隨系統</string>
+    <string name="theme_contrast_enhanced">增強對比度</string>
+</resources>

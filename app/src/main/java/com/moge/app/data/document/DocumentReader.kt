@@ -62,24 +62,13 @@ object DocumentReader {
 
     fun image(context: Context, file: File, locator: String): String {
         if (file.extension.equals("pdf", true)) {
-            val pageIndex = (locator.removePrefix("page:").toIntOrNull() ?: error("请提供 page:页码")) - 1
-            return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
-                PdfRenderer(descriptor).use { renderer ->
-                    require(pageIndex in 0 until renderer.pageCount) { "页码超出范围" }
-                    renderer.openPage(pageIndex).use { page ->
-                        val ratio = page.height.toDouble() / page.width
-                        val width = minOf(1600, kotlin.math.sqrt(4_000_000.0 / ratio).toInt()).coerceAtLeast(1)
-                        val height = (width * ratio).toInt().coerceAtLeast(1)
-                        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                        try {
-                            bitmap.eraseColor(Color.WHITE)
-                            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                            val output = ByteArrayOutputStream()
-                            check(bitmap.compress(Bitmap.CompressFormat.JPEG, 88, output))
-                            "data:image/jpeg;base64," + Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
-                        } finally { bitmap.recycle() }
-                    }
-                }
+            val bitmap = renderPdfPage(file, locator, maxWidth = 1600, maxPixels = 4_000_000)
+            try {
+                val output = ByteArrayOutputStream()
+                check(bitmap.compress(Bitmap.CompressFormat.JPEG, 88, output))
+                return "data:image/jpeg;base64," + Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+            } finally {
+                bitmap.recycle()
             }
         }
         val images = index(context, file).images
@@ -92,6 +81,33 @@ object DocumentReader {
                 else -> error("这类嵌入图像需要转换为 PNG 或 PDF 页面")
             }
             "data:$mime;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+        }
+    }
+
+    /** The app viewer can display the raster directly, with more detail for zooming. */
+    internal fun previewPdfPage(file: File, locator: String): Bitmap =
+        renderPdfPage(file, locator, maxWidth = 2400, maxPixels = 6_000_000, maxHeight = 4096)
+
+    private fun renderPdfPage(file: File, locator: String, maxWidth: Int, maxPixels: Int, maxHeight: Int = maxPixels): Bitmap {
+        val pageIndex = (locator.removePrefix("page:").toIntOrNull() ?: error("请提供 page:页码")) - 1
+        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+            PdfRenderer(descriptor).use { renderer ->
+                require(pageIndex in 0 until renderer.pageCount) { "页码超出范围" }
+                renderer.openPage(pageIndex).use { page ->
+                    val ratio = page.height.toDouble() / page.width
+                    val width = minOf(maxWidth, kotlin.math.sqrt(maxPixels / ratio).toInt(), (maxHeight / ratio).toInt()).coerceAtLeast(1)
+                    val height = (width * ratio).toInt().coerceIn(1, minOf(maxPixels / width, maxHeight))
+                    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                    try {
+                        bitmap.eraseColor(Color.WHITE)
+                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        bitmap
+                    } catch (failure: Throwable) {
+                        bitmap.recycle()
+                        throw failure
+                    }
+                }
+            }
         }
     }
 

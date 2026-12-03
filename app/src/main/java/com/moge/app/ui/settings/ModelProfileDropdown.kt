@@ -7,7 +7,6 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -65,31 +64,23 @@ internal fun ModelProfileDropdown(
             supportingText = selected?.detail?.takeIf { it.isNotBlank() }?.let { detail ->
                 { Text(detail, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MogeTheme.paper.scratch,
-                unfocusedContainerColor = MogeTheme.paper.scratch,
-                unfocusedBorderColor = MogeTheme.paper.cardStroke.copy(alpha = 0.6f),
-            ),
+            colors = settingsSelectorColors(),
             modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled = available)
                 .fillMaxWidth().animateContentSize(tween(duration)).testTag(tag)
                 .semantics { stateDescription = if (expanded && available) strings.text(R.string.ui_expanded_fa83a) else strings.text(R.string.ui_collapsed_5dd9d) },
         )
-        ExposedDropdownMenu(
+        SettingsSelectorMenu(
             expanded = expanded && available,
             onDismissRequest = { expanded = false },
             shape = shape,
-            containerColor = MaterialTheme.colorScheme.surface,
-            tonalElevation = 0.dp,
-            shadowElevation = 6.dp,
-            modifier = Modifier.heightIn(max = 320.dp)
-                .border(1.dp, MogeTheme.paper.cardStroke.copy(alpha = 0.5f), shape),
         ) {
             choices.forEach { choice ->
                 val checked = choice.id == selectedId
                 DropdownMenuItem(
                     text = {
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(choice.name, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            Text(choice.name, style = MaterialTheme.typography.bodyLarge,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis,
                                 fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal)
                             if (choice.detail.isNotBlank()) Text(choice.detail,
                                 style = MaterialTheme.typography.bodySmall,

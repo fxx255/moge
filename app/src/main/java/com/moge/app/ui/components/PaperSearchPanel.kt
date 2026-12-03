@@ -33,15 +33,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.moge.app.ui.theme.MogeTheme
+import com.moge.app.ui.theme.PaperSearchStyle
 import kotlinx.coroutines.launch
 
-internal val PaperSearchPanelCornerRadius = 17.dp
+internal val PaperSearchPanelCornerRadius = PaperSearchStyle.panelCornerRadius
 
 /** A single raised sheet holds the inset search field and borderless index filters. */
 @Composable
@@ -58,6 +60,10 @@ internal fun PaperSearchPanel(
     val strings = rememberAppStrings()
     val page = LocalPaperPageMotion.current
     val motion = MogeTheme.motionEnabled
+    val editorial = MogeTheme.editorial
+    val frame = MogeTheme.frame
+    val colors = MaterialTheme.colorScheme
+    val enhanced = MogeTheme.enhancedContrast
     Surface(
         // Keep the top flush with the list viewport: a transparent top margin
         // exposes a thin strip of cards between the page header and this sheet.
@@ -70,9 +76,11 @@ internal fun PaperSearchPanel(
                 }
             }.testTag("paper-search-panel"),
         shape = RoundedCornerShape(PaperSearchPanelCornerRadius),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shadowElevation = 8.dp,
+        color = if (editorial != null) Color.Transparent else MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = if (editorial == null) BorderStroke(PaperSearchStyle.panelBorderWidth,
+            if (frame != null) colors.outline else colors.outlineVariant) else null,
+        shadowElevation = if (frame != null || editorial != null || enhanced) 0.dp else PaperSearchStyle.panelElevation,
     ) {
         Column(Modifier.padding(7.dp)) {
             TextField(
@@ -85,16 +93,22 @@ internal fun PaperSearchPanel(
                         Icon(Icons.Outlined.Close, strings.text(R.string.ui_clear_search_318ea))
                     }
                 }),
-                shape = RoundedCornerShape(11.dp),
+                shape = RoundedCornerShape(PaperSearchStyle.fieldCornerRadius),
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = MogeTheme.paper.scratch,
                     unfocusedContainerColor = MogeTheme.paper.scratch,
                     disabledContainerColor = MogeTheme.paper.scratch,
-                    focusedIndicatorColor = Color.Transparent,
+                    focusedIndicatorColor = if (frame != null) colors.primary else Color.Transparent,
                     unfocusedIndicatorColor = Color.Transparent,
                     disabledIndicatorColor = Color.Transparent,
                 ),
-                modifier = Modifier.fillMaxWidth().excludePageSwipe().semantics { contentDescription = hint },
+                modifier = Modifier.fillMaxWidth().excludePageSwipe().semantics { contentDescription = hint }
+                    .then(when {
+                        editorial != null -> Modifier.editorialInset(editorial, PaperSearchStyle.fieldCornerRadius)
+                        frame != null -> Modifier.border(PaperSearchStyle.panelBorderWidth, colors.outline,
+                            RoundedCornerShape(PaperSearchStyle.fieldCornerRadius))
+                        else -> Modifier
+                    }),
             )
             Row(
                 modifier = Modifier.fillMaxWidth().then(filtersModifier).excludePageSwipe()
@@ -119,7 +133,7 @@ internal fun PaperCategoryFilter(selected: Boolean, onClick: () -> Unit, label: 
             scope.launch { visibility.bringIntoView() }
         }, label = { Text(label) }, enabled = enabled,
         modifier = Modifier.heightIn(min = 48.dp).bringIntoViewRequester(visibility),
-        shape = RoundedCornerShape(8.dp), border = null,
+        shape = RoundedCornerShape(PaperSearchStyle.filterCornerRadius), border = null,
         colors = FilterChipDefaults.filterChipColors(
             containerColor = Color.Transparent,
             labelColor = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -45,18 +45,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.moge.app.data.prefs.Appearance
+import com.moge.app.data.prefs.ThemeContrast
+import com.moge.app.data.prefs.ThemeStyle
 import com.moge.app.data.prefs.UserSettings
 import com.moge.app.domain.SolveMode
 import com.moge.app.ui.components.PaperScaffold
 import com.moge.app.ui.components.PaperHeaderStyle
 import com.moge.app.ui.components.paperCard
 import com.moge.app.ui.theme.MogeTheme
+import com.moge.app.ui.theme.LocalThemePreferences
 import com.moge.app.ui.update.AppUpdateDialog
 import kotlinx.coroutines.delay
 
@@ -131,11 +136,17 @@ fun SettingsScreen(
                 onAnswerFirst = vm::setAnswerFirst,
             )
             SettingsSection(strings.text(R.string.ui_appearance_09b58)) {
+                val theme = LocalThemePreferences.current
+                val namedPaperModes = theme.style == ThemeStyle.DEFAULT
+                ThemeStylePicker(theme.style, vm::setThemeStyle)
                 Column(Modifier.selectableGroup()) {
                     AppearanceOption(strings.text(R.string.ui_follow_system_f4bbd), Appearance.SYSTEM, prefs.appearance, vm::setAppearance)
-                    AppearanceOption(strings.text(R.string.ui_graph_paper_light_f6ce4), Appearance.PAPER, prefs.appearance, vm::setAppearance)
-                    AppearanceOption(strings.text(R.string.ui_blackboard_dark_857f4), Appearance.CHALK, prefs.appearance, vm::setAppearance)
+                    AppearanceOption(strings.text(if (namedPaperModes) R.string.ui_graph_paper_light_f6ce4 else R.string.theme_mode_light),
+                        Appearance.PAPER, prefs.appearance, vm::setAppearance)
+                    AppearanceOption(strings.text(if (namedPaperModes) R.string.ui_blackboard_dark_857f4 else R.string.theme_mode_dark),
+                        Appearance.CHALK, prefs.appearance, vm::setAppearance)
                 }
+                ThemeContrastOptions(theme.contrast, vm::setThemeContrast)
             }
             DataSection(
                 cacheBytes = cacheBytes,
@@ -482,3 +493,14 @@ private fun AppearanceOption(
     selected: Appearance,
     onSelect: (Appearance) -> Unit,
 ) = ChoiceRow(label, selected = value == selected) { onSelect(value) }
+
+@Composable
+private fun ThemeContrastOptions(value: ThemeContrast, onSelect: (ThemeContrast) -> Unit) {
+    val strings = rememberAppStrings()
+    Text(strings.text(R.string.theme_contrast), style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(start = 16.dp, top = 12.dp).semantics { heading() })
+    Column(Modifier.selectableGroup()) {
+        ChoiceRow(strings.text(R.string.theme_contrast_system), value == ThemeContrast.SYSTEM) { onSelect(ThemeContrast.SYSTEM) }
+        ChoiceRow(strings.text(R.string.theme_contrast_enhanced), value == ThemeContrast.ENHANCED) { onSelect(ThemeContrast.ENHANCED) }
+    }
+}

@@ -33,6 +33,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +42,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -281,6 +283,7 @@ private fun Field(content: @Composable () -> Unit) {
 @Composable
 private fun ModelNameField(value: String, models: List<String>, onValueChange: (String) -> Unit) {
     val strings = rememberAppStrings()
+    val density = LocalDensity.current
     var menuOpen by remember { mutableStateOf(false) }
     Field {
         OutlinedTextField(
@@ -299,12 +302,14 @@ private fun ModelNameField(value: String, models: List<String>, onValueChange: (
             onDismissRequest = { menuOpen = false },
             modifier = Modifier.heightIn(max = 320.dp),
         ) {
-            models.forEach { id ->
-                val selected = id.equals(value.trim(), ignoreCase = true)
-                DropdownMenuItem(
-                    text = { Text(id, fontWeight = if (selected) FontWeight.Bold else null) },
-                    onClick = { onValueChange(id); menuOpen = false },
-                )
+            CompositionLocalProvider(LocalDensity provides density) {
+                models.forEach { id ->
+                    val selected = id.equals(value.trim(), ignoreCase = true)
+                    DropdownMenuItem(
+                        text = { Text(id, fontWeight = if (selected) FontWeight.Bold else null) },
+                        onClick = { onValueChange(id); menuOpen = false },
+                    )
+                }
             }
         }
     }

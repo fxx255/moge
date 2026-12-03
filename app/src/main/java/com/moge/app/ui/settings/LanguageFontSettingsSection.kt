@@ -3,7 +3,6 @@ package com.moge.app.ui.settings
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -118,23 +117,15 @@ internal fun PreferenceDropdown(
             trailingIcon = { Icon(Icons.Outlined.ExpandMore, null, Modifier.rotate(rotation)) },
             shape = shape,
             textStyle = MaterialTheme.typography.bodyLarge,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MogeTheme.paper.scratch,
-                unfocusedContainerColor = MogeTheme.paper.scratch,
-                unfocusedBorderColor = MogeTheme.paper.cardStroke.copy(alpha = 0.6f),
-            ),
+            colors = settingsSelectorColors(),
             modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth().testTag(tag)
                 .semantics { stateDescription = strings.text(if (expanded) R.string.ui_expanded_fa83a else R.string.ui_collapsed_5dd9d) },
         )
-        ExposedDropdownMenu(
+        SettingsSelectorMenu(
             expanded = expanded,
             onDismissRequest = { onExpandedChange(false) },
             shape = shape,
-            containerColor = MaterialTheme.colorScheme.surface,
-            tonalElevation = 0.dp,
-            shadowElevation = 6.dp,
-            modifier = Modifier.heightIn(max = 320.dp).selectableGroup()
-                .border(1.dp, MogeTheme.paper.cardStroke.copy(alpha = 0.5f), shape),
+            modifier = Modifier.selectableGroup(),
             content = options,
         )
     }

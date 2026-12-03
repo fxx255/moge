@@ -1,5 +1,8 @@
 package com.moge.app.ui.markdown
 
+import com.moge.app.ui.theme.markdownMarkerAccent
+import com.moge.app.ui.theme.markdownSelectionAlpha
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -279,6 +282,19 @@ internal fun splitFigureSegments(content: String, figureCount: Int, seen: Mutabl
  */
 @Composable
 internal fun MarkdownAnswer(content: String) {
+    val answer = remember(content) { splitAnswerCitations(content) }
+    if (answer.documents.isEmpty()) {
+        MarkdownProse(content)
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (answer.body.isNotBlank()) MarkdownProse(answer.body)
+            DocumentCitationFooter(answer.documents)
+        }
+    }
+}
+
+@Composable
+private fun MarkdownProse(content: String) {
     val chunks = remember(content) { splitMarkdownTableBlocks(content) }
     // 绝大多数回答不含表格：沿用原来的单块路径，零回归
     if (chunks.none { it.isTable }) {
@@ -334,7 +350,8 @@ internal fun MarkdownChunk(
     val selectionScrollHost = LocalSelectionScrollHost.current
     val textColor = MaterialTheme.colorScheme.onSurface.toArgb()
     val linkColor = MaterialTheme.colorScheme.primary.toArgb()
-    val markerColor = com.moge.app.ui.theme.listMarkerAccent(com.moge.app.ui.theme.MogeTheme.paper.isChalk)
+    val markerColor = markdownMarkerAccent()
+    val selectionAlpha = markdownSelectionAlpha()
     val listMarkers = com.moge.app.ui.theme.LocalListMarkerSettings.current
     val selectionSurfaceColor = MaterialTheme.colorScheme.surface.toArgb()
     val density = LocalDensity.current
@@ -352,14 +369,15 @@ internal fun MarkdownChunk(
     // detached/premeasured items could keep that single-line slot until another scroll.
     BoxWithConstraints(widthModifier) {
         val renderWidthPx = if (constraints.hasBoundedWidth) constraints.maxWidth else 0
-        key(bodyTypeface, localeTag, textColor, linkColor, markerColor, listMarkers, selectionSurfaceColor, fontSizePx, selectable, selectionScrollHost, textAlignment, bold) {
+        key(bodyTypeface, localeTag, textColor, linkColor, markerColor, listMarkers, selectionSurfaceColor, selectionAlpha, fontSizePx, selectable, selectionScrollHost, textAlignment, bold) {
             AndroidView(
                 modifier = Modifier.fillMaxWidth().clipToBounds()
                     .onGloballyPositioned { readingBlock?.coordinates = it },
                 factory = { context ->
                     createMarkdownTextView(context, textColor, linkColor, markerColor = markerColor,
                         selectable = selectable, fontSizePx = fontSizePx, listMarkers = listMarkers,
-                        selectionScrollHost = selectionScrollHost, selectionSurfaceColor = selectionSurfaceColor, bodyTypeface = bodyTypeface).also { view ->
+                        selectionScrollHost = selectionScrollHost, selectionSurfaceColor = selectionSurfaceColor,
+                        selectionAlpha = selectionAlpha, bodyTypeface = bodyTypeface).also { view ->
                         readingBlock?.view = view
                         view.textAlignment = textAlignment
                         if (bold) view.setTypeface(view.typeface, android.graphics.Typeface.BOLD)

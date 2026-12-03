@@ -24,6 +24,8 @@ import com.moge.app.data.prefs.Appearance
 import com.moge.app.data.prefs.UserSettings
 import com.moge.app.ui.markdown.BaselineLatexSpan
 import com.moge.app.ui.settings.DisplaySettingsSection
+import com.moge.app.ui.settings.ModelChoice
+import com.moge.app.ui.settings.ModelProfileDropdown
 import com.moge.app.ui.theme.MogeTheme
 import java.io.File
 import org.junit.Assert.*
@@ -34,6 +36,33 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class DisplayScaleDeviceTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun modelDropdownOptionsFollowInterfaceScale() {
+        val scale = mutableIntStateOf(100)
+        var selected by mutableStateOf("a")
+        compose.setContent {
+            MogeTheme(Appearance.PAPER, uiScalePercent = scale.intValue) {
+                Column {
+                    ModelProfileDropdown("照片识题", listOf(ModelChoice("a", "模型 A", ""), ModelChoice("b", "模型 B", "")),
+                        selected, "", true, "scaled-model-selector", { selected = it ?: "a" })
+                }
+            }
+        }
+        val field = compose.onNodeWithTag("scaled-model-selector")
+        val option = compose.onNodeWithTag("scaled-model-selector-option-b")
+        val optionText = compose.onNodeWithText("模型 B", useUnmergedTree = true)
+        field.performClick()
+        val normalHeight = option.fetchSemanticsNode().size.height
+        val normalTextHeight = optionText.fetchSemanticsNode().size.height
+        compose.onNodeWithTag("scaled-model-selector-option-a").performClick()
+        compose.runOnIdle { scale.intValue = 150 }
+        field.performClick()
+        option.performScrollTo().assertIsDisplayed()
+        assertEquals(normalHeight * 1.5f, option.fetchSemanticsNode().size.height.toFloat(), 1f)
+        assertEquals(normalTextHeight * 1.5f, optionText.fetchSemanticsNode().size.height.toFloat(), 2f)
+        option.performClick()
+        compose.runOnIdle { assertEquals("b", selected) }
+    }
 
     @Test fun displayControlsResizeTextAndInterfaceWithReadableMathInBothThemes() {
         var prefs by mutableStateOf(UserSettings())
@@ -63,7 +92,8 @@ class DisplayScaleDeviceTest {
             compose.onNode(hasText(label) and hasAnyAncestor(isPopup())).performScrollTo().performClick()
             compose.onNode(isPopup()).assertDoesNotExist()
         }
-        fun probe() = compose.onNodeWithTag("size-probe").fetchSemanticsNode().boundsInRoot.width
+        // Measure layout size even when the settings dropdown leaves the probe below the scroll viewport.
+        fun probe() = compose.onNodeWithTag("size-probe").fetchSemanticsNode().size.width.toFloat()
         fun answerView() = native(compose.activity.window.decorView).first { it.text.startsWith("将它们代入") }
         val initialSize = probe()
         compose.waitForIdle()

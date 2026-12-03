@@ -89,6 +89,7 @@ internal fun createMarkdownTextView(
     inkReveal: StreamingInkReveal? = null,
     incrementalUpdates: Boolean = false,
     listMarkers: com.moge.app.data.prefs.ListMarkerSettings = com.moge.app.data.prefs.ListMarkerSettings(),
+    selectionAlpha: Int = 64,
 ): TextView =
     object : TextView(context), MarkdownRenderSourceOwner {
         init {
@@ -106,7 +107,7 @@ internal fun createMarkdownTextView(
         private var ownsTextTapGesture = false
         private val selectedPath = android.graphics.Path()
         private val selectedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = androidx.core.graphics.ColorUtils.setAlphaComponent(linkColor, 64)
+            color = androidx.core.graphics.ColorUtils.setAlphaComponent(linkColor, selectionAlpha)
         }
         override val selectionController = if (selectable && selectionScrollHost != null)
             MarkdownSelectionController(this, selectionScrollHost, linkColor, selectionSurfaceColor) else null

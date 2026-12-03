@@ -1,5 +1,8 @@
 package com.moge.app.ui.solve
 
+import com.moge.app.ui.components.editorialToolWell
+import com.moge.app.ui.theme.MogeTheme
+
 import com.moge.app.R
 import com.moge.app.ui.localization.rememberAppStrings
 
@@ -263,7 +266,8 @@ internal fun ConversationActions(
     onOpenSettings: () -> Unit,
 ) {
     val strings = rememberAppStrings()
-    Row {
+    val editorial = MogeTheme.editorial
+    Row(if (editorial != null) Modifier.editorialToolWell(editorial) else Modifier) {
         if (existingConversation) {
             PaperHeaderIconButton(onClick = onNewConversation) { Icon(Icons.Outlined.AddComment, strings.text(R.string.ui_new_chat_1b7ab)) }
         } else {

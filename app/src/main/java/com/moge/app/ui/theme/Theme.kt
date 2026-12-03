@@ -14,9 +14,15 @@ import com.moge.app.data.prefs.AppFont
 import com.moge.app.data.prefs.AppLanguage
 import com.moge.app.data.prefs.DisplaySettings
 import com.moge.app.data.prefs.ListMarkerSettings
+import com.moge.app.data.prefs.ThemeContrast
+import com.moge.app.data.prefs.ThemePreferences
 import com.moge.app.ui.localization.AppLanguageProvider
 
 val LocalPaperColors = staticCompositionLocalOf { PaperExtras }
+internal val LocalThemePreferences = staticCompositionLocalOf { ThemePreferences() }
+private val LocalEditorialColors = staticCompositionLocalOf<EditorialColors?> { null }
+private val LocalFrameColors = staticCompositionLocalOf<FrameColors?> { null }
+private val LocalEnhancedContrast = staticCompositionLocalOf { false }
 
 // Slightly softer controls retain the paper theme's restrained geometry.
 internal val MogeShapes = Shapes(
@@ -45,6 +51,9 @@ fun MogeTheme(
     content: @Composable () -> Unit,
 ) {
     val chalk = usesChalk(appearance, isSystemInDarkTheme())
+    val preferences = LocalThemePreferences.current
+    val enhanced = preferences.contrast == ThemeContrast.ENHANCED || rememberSystemContrast()
+    val palette = appearancePalette(preferences.style, chalk, enhanced)
     val motionEnabled = rememberPaperMotionEnabled()
     val typeface = rememberAppTypeface(font)
     AppDisplayScale(bodyTextSizeSp, uiScalePercent) {
@@ -52,11 +61,14 @@ fun MogeTheme(
             CompositionLocalProvider(
                 LocalAppTypeface provides typeface,
                 LocalListMarkerSettings provides listMarkers.normalized(),
-                LocalPaperColors provides if (chalk) ChalkExtras else PaperExtras,
+                LocalPaperColors provides palette.paper,
+                LocalEditorialColors provides palette.editorial,
+                LocalFrameColors provides palette.frame,
+                LocalEnhancedContrast provides enhanced,
                 LocalPaperMotionEnabled provides motionEnabled,
             ) {
                 MaterialTheme(
-                    colorScheme = if (chalk) ChalkColorScheme else PaperColorScheme,
+                    colorScheme = palette.colors,
                     typography = typographyWithFont(if (font == AppFont.SYSTEM) null else appFontFamily(typeface), language.tag),
                     shapes = MogeShapes,
                     content = content,
@@ -71,4 +83,10 @@ object MogeTheme {
         @Composable @ReadOnlyComposable get() = LocalPaperMotionEnabled.current
     val paper: PaperColors
         @Composable @ReadOnlyComposable get() = LocalPaperColors.current
+    internal val editorial: EditorialColors?
+        @Composable @ReadOnlyComposable get() = LocalEditorialColors.current
+    internal val frame: FrameColors?
+        @Composable @ReadOnlyComposable get() = LocalFrameColors.current
+    internal val enhancedContrast: Boolean
+        @Composable @ReadOnlyComposable get() = LocalEnhancedContrast.current
 }

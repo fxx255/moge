@@ -35,6 +35,8 @@ import androidx.compose.ui.zIndex
 import com.moge.app.ui.components.GridPaper
 import com.moge.app.ui.components.aboveMovingPages
 import com.moge.app.ui.components.PaperStripHeader
+import com.moge.app.ui.components.FrameHeaderTitleSlot
+import com.moge.app.ui.components.frameHeaderCorners
 import com.moge.app.ui.components.PaperHeaderMinHeight
 import com.moge.app.ui.components.PaperHeaderIconButton
 import com.moge.app.ui.components.PaperHeaderLayout
@@ -101,7 +103,7 @@ internal fun ConversationScaffold(
                         Column(Modifier.fillMaxWidth().testTag("conversation-header")
                             .semantics { conversationMode?.let { stateDescription = strings.text(R.string.ui_1_s_mode_3cfe2, strings.label(it)) } }
                             .animateContentSize(tween(if (motionEnabled) 200 else 0))) {
-                            Row(Modifier.fillMaxWidth().heightIn(min = PaperHeaderMinHeight)
+                            Row(Modifier.fillMaxWidth().frameHeaderCorners().heightIn(min = PaperHeaderMinHeight)
                                 .padding(start = 4.dp, end = 8.dp, top = 3.dp, bottom = 3.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -109,7 +111,7 @@ internal fun ConversationScaffold(
                                 else if (onBack != null) PaperHeaderIconButton(onClick = onBack) {
                                     Icon(Icons.AutoMirrored.Filled.ArrowBack, strings.text(R.string.ui_back_11d02))
                                 } else Spacer(Modifier.width(12.dp))
-                                Box(Modifier.weight(1f)) {
+                                FrameHeaderTitleSlot(Modifier.weight(1f)) {
                                     ConversationTitle(title, newConversationMode, modeSelectable,
                                         conversationMode = conversationMode,
                                         onEditTitle = { onTitleEditingChange(true) }.takeIf {
