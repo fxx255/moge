@@ -9,8 +9,16 @@ package com.moge.app.data.parse
 internal fun isNewlineBeforeEExpression(word: String, following: Char?, atFormulaStart: Boolean): Boolean =
     word == "ne" && (following == '=' || following == '^' && atFormulaStart)
 
+/** A JSON newline before a display formula's subscripted u also spells \nu_. */
+internal fun isJsonNewlineBeforeFormulaExpression(word: String, following: Char?, prefix: CharSequence): Boolean =
+    when (word) {
+        "ne" -> isNewlineBeforeEExpression(word, following, hasTrailingFormulaOpener(prefix))
+        "nu" -> following == '_' && hasTrailingFormulaOpener(prefix, displayOnly = true)
+        else -> false
+    }
+
 /** Accept decoded whitespace and the escaped whitespace still present on the JSON wire. */
-internal fun hasTrailingFormulaOpener(prefix: CharSequence): Boolean {
+private fun hasTrailingFormulaOpener(prefix: CharSequence, displayOnly: Boolean = false): Boolean {
     var end = prefix.length
     while (end > 0) {
         if (prefix[end - 1].isWhitespace()) {
@@ -31,7 +39,8 @@ internal fun hasTrailingFormulaOpener(prefix: CharSequence): Boolean {
     if (prefix[end - 1] == '$') {
         var start = end - 1
         if (start > 0 && prefix[start - 1] == '$') start--
-        return start == 0 || prefix[start - 1] != '\\'
+        return (!displayOnly || end - start == 2) && (start == 0 || prefix[start - 1] != '\\')
     }
-    return end >= 2 && prefix[end - 1] in "[(" && prefix[end - 2] == '\\'
+    return end >= 2 && prefix[end - 2] == '\\' &&
+        (prefix[end - 1] == '[' || !displayOnly && prefix[end - 1] == '(')
 }

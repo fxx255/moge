@@ -132,8 +132,8 @@ private fun isLatexNCommand(raw: String, start: Int, prefix: CharSequence): Bool
         i++
     }
     while (raw.getOrNull(i) == ' ' || raw.getOrNull(i) == '\t') i++
-    return word.isNotEmpty() && word.toString() in LATEX_N_COMMANDS &&
-        !isNewlineBeforeEExpression(word.toString(), raw.getOrNull(i), hasTrailingFormulaOpener(prefix))
+    val command = word.toString()
+    return command in LATEX_N_COMMANDS && !isJsonNewlineBeforeFormulaExpression(command, raw.getOrNull(i), prefix)
 }
 
 /**

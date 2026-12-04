@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import com.moge.app.ui.theme.MogeTheme
+import com.moge.app.ui.theme.KeyinStyle
 import com.moge.app.ui.theme.PaperTextColors
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.BorderStroke
@@ -227,22 +228,25 @@ private fun NotebookCard(
     val strings = rememberAppStrings()
     val colors = MaterialTheme.colorScheme
     val frame = MogeTheme.frame
+    val keyin = MogeTheme.keyin
     TapedPaperCard(modifier.clickable(enabled = !busy,
         role = if (selecting) Role.Checkbox else Role.Button,
         onClickLabel = if (selecting) strings.text(R.string.ui_toggle_selection_bcab7) else strings.text(R.string.ui_open_saved_item_02dae), onClick = onClick)
         .semantics(mergeDescendants = true) { this.selected = selected }, showTape = showTape) { cardModifier ->
         OutlinedCard(cardModifier,
             border = when {
+                keyin != null -> BorderStroke(KeyinStyle.outline, keyin.seam)
                 frame == null -> CardDefaults.outlinedCardBorder()
                 selected -> BorderStroke(frame.cardBorderWidth, Color.Transparent)
                 else -> BorderStroke(frame.cardBorderWidth, colors.outline)
             },
-            colors = CardDefaults.outlinedCardColors(containerColor = if (selected) colors.primaryContainer
+            colors = CardDefaults.outlinedCardColors(containerColor = if (selected) keyin?.selectedPaper ?: colors.primaryContainer
                 else colors.surface)) {
             Column(Modifier.fillMaxWidth()
                 .then(if (frame != null && selected) Modifier.frameSelection(colors.primary, frame) else Modifier)
+                .then(if (keyin != null && selected) Modifier.keyinSelection(colors.primary, keyin) else Modifier)
                 .padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val titleColor = if (frame != null && selected) colors.onPrimaryContainer else Color.Unspecified
+                val titleColor = if ((frame != null || keyin != null) && selected) colors.onPrimaryContainer else Color.Unspecified
                 Text(entry.title, style = MaterialTheme.typography.titleMedium, maxLines = 3,
                     overflow = TextOverflow.Ellipsis, color = titleColor)
                 Text(entry.questionText.ifBlank { entry.questionTranscript }.ifBlank { strings.text(R.string.ui_photo_question_770f1) }, maxLines = 3,

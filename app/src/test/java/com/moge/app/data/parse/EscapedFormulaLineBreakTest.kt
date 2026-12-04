@@ -40,4 +40,15 @@ class EscapedFormulaLineBreakTest {
             "    \$\$x\\n\$\$\n\n\\\\n"
         assertEquals(literal, prepareReplyMarkdown(literal))
     }
+
+    @Test fun aSingleBackslashBeforeAPhysicalMathNewlineIsOnlyAContinuation() {
+        for (newline in listOf("\n", "\r\n")) {
+            val formula = "\$\$a+\\${newline}b\$\$"
+            assertEquals("\$\$a+${newline}b\$\$", prepareReplyMarkdown(formula))
+        }
+        val prose = "保留 Markdown 强制换行\\\n下一行"
+        assertEquals(prose, prepareReplyMarkdown(prose))
+        val matrix = "\$\$\n\\begin{pmatrix}a&b\\\\\nc&d\\end{pmatrix}\n\$\$"
+        assertEquals(matrix, prepareReplyMarkdown(matrix))
+    }
 }

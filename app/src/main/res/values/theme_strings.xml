@@ -3,6 +3,7 @@
     <string name="theme_style_default">默认</string>
     <string name="theme_style_plain_paper">素笺</string>
     <string name="theme_style_frame">框线</string>
+    <string name="theme_style_keyin">刻印</string>
     <string name="theme_mode_light">浅色</string>
     <string name="theme_mode_dark">深色</string>
     <string name="theme_contrast">对比度</string>

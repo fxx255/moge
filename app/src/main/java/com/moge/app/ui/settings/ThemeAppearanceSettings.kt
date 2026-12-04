@@ -17,6 +17,7 @@ internal fun ThemeStylePicker(value: ThemeStyle, onSelect: (ThemeStyle) -> Unit)
         ThemeStyle.DEFAULT -> R.string.theme_style_default
         ThemeStyle.PLAIN_PAPER -> R.string.theme_style_plain_paper
         ThemeStyle.FRAME -> R.string.theme_style_frame
+        ThemeStyle.KEYIN -> R.string.theme_style_keyin
     })
     PreferenceDropdown(strings.text(R.string.theme_style), label(value), expanded, "theme-style-dropdown",
         onExpandedChange = { expanded = it }) {

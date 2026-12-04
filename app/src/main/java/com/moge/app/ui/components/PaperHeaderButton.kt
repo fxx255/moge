@@ -23,7 +23,7 @@ internal fun PaperHeaderIconButton(
     content: @Composable () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    IconButton(onClick = onClick, modifier = modifier, enabled = enabled,
+    IconButton(onClick = onClick, modifier = modifier.keyinHeaderOutline(), enabled = enabled,
         interactionSource = interaction,
         colors = IconButtonDefaults.iconButtonColors(
             containerColor = paperHeaderPressColor(interaction, enabled)),

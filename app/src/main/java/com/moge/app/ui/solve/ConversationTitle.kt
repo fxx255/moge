@@ -41,11 +41,15 @@ import androidx.compose.ui.unit.dp
 import com.moge.app.domain.ConversationMode
 import com.moge.app.ui.components.excludePageSwipe
 import com.moge.app.ui.components.editorialTitleTab
+import com.moge.app.ui.components.keyinTitlePlaque
 import com.moge.app.ui.components.measureFrameTitle
 import com.moge.app.ui.components.HighlightedTitle
+import com.moge.app.ui.components.HighlightedTitleEndInset
+import com.moge.app.ui.components.HighlightedTitleStartInset
 import com.moge.app.ui.components.LocalPaperPageMotion
 import com.moge.app.ui.components.paperHeaderTitleStyle
 import com.moge.app.ui.components.paperHeaderPressColor
+import com.moge.app.ui.theme.KeyinStyle
 import com.moge.app.ui.theme.MogeTheme
 
 private data class HeaderTitle(val text: String, val newMode: ConversationMode?)
@@ -80,6 +84,8 @@ internal fun ConversationTitle(
     SideEffect { previous = target }
     val interaction = remember { MutableInteractionSource() }
     val editorial = MogeTheme.editorial
+    val keyin = MogeTheme.keyin != null
+    val modeIcon = newMode ?: conversationMode
     val pressBackground = Modifier.background(
         paperHeaderPressColor(interaction, newMode == null || switchEnabled), MaterialTheme.shapes.small)
     val switch = if (newMode != null) Modifier.excludePageSwipe().testTag("conversation-mode-switch")
@@ -95,13 +101,20 @@ internal fun ConversationTitle(
             onClick = {}, onLongClickLabel = strings.text(R.string.ui_edit_conversation_title_9c8af), onLongClick = onEditTitle)
     else Modifier
     val titleTab = if (newMode != null && editorial != null) Modifier.editorialTitleTab(editorial) else Modifier
-    Row(titleTab.measureFrameTitle().then(if (newMode != null) switch else Modifier).heightIn(min = 44.dp),
+    // The title already reserves space for its highlighter. Count that space toward the plaque inset.
+    val titleStartReserve = if (modeIcon == null) HighlightedTitleStartInset else 0.dp
+    val plaquePadding = if (keyin) Modifier.padding(
+        start = KeyinStyle.titleContentInset - titleStartReserve,
+        end = KeyinStyle.titleContentInset - HighlightedTitleEndInset,
+    ) else Modifier
+    Row(titleTab.measureFrameTitle().keyinTitlePlaque()
+        .then(if (newMode != null) switch else Modifier).heightIn(min = 44.dp).then(plaquePadding),
         verticalAlignment = Alignment.CenterVertically) {
-        (newMode ?: conversationMode)?.let { mode ->
+        modeIcon?.let { mode ->
             Icon(if (mode == ConversationMode.CHAT) Icons.AutoMirrored.Outlined.Chat else Icons.Outlined.School,
                 strings.text(R.string.ui_1_s_mode_3cfe2, strings.label(mode)),
                 Modifier.padding(end = 8.dp).size(20.dp).testTag("conversation-mode-icon"),
-                tint = MaterialTheme.colorScheme.primary)
+                tint = if (keyin) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.primary)
         }
         Box(Modifier.weight(1f, fill = false).then(if (newMode == null) switch.heightIn(min = 44.dp) else Modifier),
             contentAlignment = Alignment.CenterStart) {

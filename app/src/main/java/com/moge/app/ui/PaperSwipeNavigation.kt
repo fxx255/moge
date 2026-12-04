@@ -6,16 +6,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.geometry.Offset
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.ComposeNavigator
 import com.moge.app.domain.ConversationMode
+import com.moge.app.ui.components.InteractivePageSwipe
+import com.moge.app.ui.components.PageSwipeDrag
 import com.moge.app.ui.components.completePageSwipe
 import kotlin.math.abs
 import kotlin.math.sign
 import kotlin.math.sqrt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 internal fun newConversationSwipeTarget(nav: NavHostController, mode: ConversationMode? = null): PaperSwipeTarget {
@@ -47,7 +52,8 @@ internal class PaperSwipeSession(
     val onCommit: () -> Unit,
 ) {
     var progress by mutableFloatStateOf(0f)
-    var settling by mutableStateOf(false)
+    var settlesAtTarget by mutableStateOf<Boolean?>(null)
+    val settling: Boolean get() = settlesAtTarget != null
 }
 
 /**
@@ -72,6 +78,51 @@ internal class PaperSwipeNavigation(
     var beginPaperPose: (() -> Unit)? = null
     var finishPaperPose: (suspend (Boolean) -> Unit)? = null
     private var settlingJob: Job? = null
+    private var followUpJob: Job? = null
+    private val gestures = mutableMapOf<String, InteractivePageSwipe>()
+
+    fun registerGesture(entry: NavBackStackEntry, gesture: InteractivePageSwipe) {
+        gestures[entry.id] = gesture
+    }
+
+    fun unregisterGesture(entry: NavBackStackEntry, gesture: InteractivePageSwipe) {
+        if (gestures[entry.id] === gesture) gestures.remove(entry.id)
+    }
+
+    fun followUpSource(point: Offset): NavBackStackEntry? {
+        if (followUpJob?.isActive == true) return null
+        val swipe = session
+        val landing = if (swipe != null) {
+            val commit = swipe.settlesAtTarget ?: return null
+            if (commit) swipe.target else swipe.source
+        } else {
+            // The shield can still receive a DOWN before Compose removes its old hit target.
+            nav.currentBackStackEntry ?: return null
+        }
+        return landing.takeIf { gestures[it.id]?.input?.acceptsDown?.invoke(point) == true }
+    }
+
+    fun retainFollowUp(source: NavBackStackEntry, direction: Int, width: Float): PageSwipeDrag? {
+        val gesture = gestures[source.id] ?: return null
+        if (followUpJob?.isActive == true || gesture.input?.acceptsDirection?.invoke(direction) != true) return null
+        val pending = RetainedPageSwipe(gesture)
+        followUpJob = scope.launch {
+            // Wait for the old page owners to finish their handoff before resolving the new neighbour.
+            snapshotFlow { session == null && finishing == null }.first { it }
+            if (nav.currentBackStackEntry?.id != source.id || gestures[source.id] !== gesture ||
+                gesture.input?.acceptsDirection?.invoke(direction) != true
+            ) return@launch
+            if (pending.shouldStart(direction, width, minimumVelocity) && gesture.start(direction, width)) {
+                pending.attach()
+            }
+        }
+        return pending
+    }
+
+    fun cancelFollowUp() {
+        followUpJob?.cancel()
+        followUpJob = null
+    }
 
     fun start(source: NavBackStackEntry, target: PaperSwipeTarget, direction: Int, width: Float): Boolean {
         if (session != null || finishing != null || nav.currentBackStackEntry?.id != source.id || width <= 0) return false
@@ -96,10 +147,11 @@ internal class PaperSwipeNavigation(
         }
     }
 
-    fun release(velocity: Float, cancelled: Boolean) {
+    fun release(velocity: Float, cancelled: Boolean, displacement: Float? = null) {
         val swipe = session?.takeUnless { it.settling } ?: return
-        swipe.settling = true
-        val commit = !cancelled && completePageSwipe(swipe.progress, velocity * swipe.direction, minimumVelocity)
+        val progress = displacement?.let { (it * swipe.direction / swipe.width).coerceIn(0f, 1f) } ?: swipe.progress
+        val commit = !cancelled && completePageSwipe(progress, velocity * swipe.direction, minimumVelocity)
+        swipe.settlesAtTarget = commit
         settlingJob = scope.launch {
             val target = if (commit) 1f else 0f
             if (motionEnabled && swipe.progress != target) animate(swipe.progress, target,
@@ -138,6 +190,7 @@ internal class PaperSwipeNavigation(
 
     /** Do not save a tentative destination when the activity pauses or rotates mid-drag. */
     fun cancelImmediately() {
+        cancelFollowUp()
         val swipe = session ?: return
         settlingJob?.cancel()
         if (swipe.pushed && nav.currentBackStackEntry?.id == swipe.target.id) nav.popBackStack()
@@ -149,6 +202,37 @@ internal class PaperSwipeNavigation(
     fun finishTransitions() {
         finishing?.forEach(navigator::onTransitionComplete)
         finishing = null
+    }
+}
+
+/** Retain physical movement for the decision, and start drawing at the handoff position. */
+private class RetainedPageSwipe(private val gesture: InteractivePageSwipe) : PageSwipeDrag {
+    private data class Release(val displacement: Float, val velocity: Float, val cancelled: Boolean)
+
+    private var displacement = 0f
+    private var release: Release? = null
+    private var origin: Float? = null
+
+    fun shouldStart(direction: Int, width: Float, minimumVelocity: Float): Boolean {
+        val result = release ?: return true
+        return !result.cancelled && completePageSwipe(
+            (result.displacement * direction / width).coerceIn(0f, 1f), result.velocity * direction, minimumVelocity,
+        )
+    }
+
+    fun attach() {
+        origin = displacement
+        release?.let { gesture.release(it.displacement, it.velocity, it.cancelled) }
+    }
+
+    override fun drag(displacement: Float) {
+        this.displacement = displacement
+        origin?.let { gesture.drag(displacement - it) }
+    }
+
+    override fun release(displacement: Float, velocity: Float, cancelled: Boolean) {
+        release = Release(displacement, velocity, cancelled)
+        if (origin != null) gesture.release(displacement, velocity, cancelled)
     }
 }
 

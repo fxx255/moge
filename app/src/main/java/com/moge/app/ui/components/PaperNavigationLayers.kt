@@ -130,6 +130,7 @@ internal fun PaperNavigationLayers(content: @Composable () -> Unit) {
     val paper = MogeTheme.paper
     val editorial = MogeTheme.editorial
     val frame = MogeTheme.frame
+    val keyin = MogeTheme.keyin
     val background = MaterialTheme.colorScheme.background
     val line = PaperHeaderColors.outline
     val shadow = PaperHeaderColors.shadow
@@ -139,21 +140,22 @@ internal fun PaperNavigationLayers(content: @Composable () -> Unit) {
             val canvas = editorial?.let { EditorialCanvasPaint(size, background, it) }
             val frameLight = frame?.let { frameCanvasLight(size, it) }
             // Paper stays fixed during a swipe. Record its paint once and reuse it for the header mask.
-            val backdrop = obtainGraphicsLayer()
-            backdrop.record {
-                if (canvas != null) canvas.draw(this) else {
-                    drawRect(background)
-                    if (frame == null) drawPaperGrid(paper.grid) else frameLight?.let { drawRect(it) }
+            val backdrop = if (keyin != null) null else obtainGraphicsLayer().apply {
+                record {
+                    if (canvas != null) canvas.draw(this) else {
+                        drawRect(background)
+                        if (frame == null) drawPaperGrid(paper.grid) else frameLight?.let { drawRect(it) }
+                    }
                 }
             }
             onDrawWithContent {
-                drawLayer(backdrop)
+                if (backdrop == null) drawRect(background) else drawLayer(backdrop)
                 // Keep a measured source until the destination has been placed. Paper is
                 // drawn once, independently of either page's ink or enter/exit animation.
                 val header = scope.measuredHeader
                 val (tilt, underlayAlpha) = scope.effectivePose()
                 val progress = ((tilt + 2f) / 4f).coerceIn(0f, 1f)
-                if (header != null && editorial == null && frame == null) {
+                if (header != null && editorial == null && frame == null && keyin == null) {
                     val offset = header.position - scope.origin
                     translate(offset.x, offset.y) {
                         drawPaperUnderlay(header.size, tilt, paper.headerUnderlay, line, underlayAlpha)
@@ -166,8 +168,8 @@ internal fun PaperNavigationLayers(content: @Composable () -> Unit) {
                     val position = Offset(offset.x, offset.y - paperHeaderLift(progress))
                     translate(position.x, position.y) {
                         when {
-                            frame != null -> drawRect(background, size = header.size)
-                            editorial != null -> drawEditorialHeader(header.size, background, editorial, backdrop, position)
+                            frame != null || keyin != null -> drawRect(background, size = header.size)
+                            editorial != null -> drawEditorialHeader(header.size, background, editorial, requireNotNull(backdrop), position)
                             else -> drawPaperFront(header.size, progress, paper.headerPaper, line, shadow)
                         }
                     }

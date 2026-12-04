@@ -27,6 +27,7 @@ internal object LatexEngine {
         // Load built-in commands before replacing any of them. Loading the
         // formula class later would silently overwrite our compatibility macros.
         TeXFormula("")
+        installLatexArrowCompatibility()
         installLatexFrameCompatibility()
         installLatexSelectionLayout()
         for ((closed, open) in listOf("oiint" to "iint", "oiiint" to "iiint")) {

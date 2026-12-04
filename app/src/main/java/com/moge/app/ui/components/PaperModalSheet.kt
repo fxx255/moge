@@ -39,12 +39,12 @@ internal fun PaperModalSheet(
                 PaperStripHeader(progress = { 0f }, showUnderlay = false, active = true) {
                     Row(Modifier.fillMaxWidth().frameHeaderCorners().heightIn(min = PaperHeaderMinHeight)
                         .padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (MogeTheme.frame == null) {
+                        if (MogeTheme.frame == null && MogeTheme.keyin == null) {
                             HighlightedTitle(title, modifier = Modifier.weight(1f),
                                 style = paperHeaderTitleStyle(), maxLines = 1)
                         } else {
                             FrameHeaderTitleSlot(Modifier.weight(1f)) {
-                                HighlightedTitle(title, modifier = Modifier.measureFrameTitle(),
+                                HighlightedTitle(title, modifier = Modifier.measureFrameTitle().keyinTitlePlaque(),
                                     style = paperHeaderTitleStyle(), maxLines = 1)
                             }
                         }

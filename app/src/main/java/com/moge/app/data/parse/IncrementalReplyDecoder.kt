@@ -95,7 +95,7 @@ class IncrementalReplyDecoder(private val targetKey: String = "reply") {
     private var pendingSink = 0
     /** 挂起转义是否是 `\n`（`\n` 需要按命令表精确匹配，见 [N_COMMANDS]）。 */
     private val pendingLetters = StringBuilder()
-    /** Wait across spaces after ambiguous \ne until an assignment, exponent or operand arrives. */
+    /** Keep spaces after an ambiguous command until its suffix can be classified. */
     private val pendingNSpaces = StringBuilder()
 
     private var sawReply = false
@@ -217,7 +217,8 @@ class IncrementalReplyDecoder(private val targetKey: String = "reply") {
      * `\nf(x)`：收词 "nf" 不再是任何命令的前缀 ⇒ 回退成「换行 + f(x)」。
      */
     private fun continueNWord(ch: Char) {
-        if (pendingLetters.toString() == "ne" && (ch == ' ' || ch == '\t')) {
+        val pendingWord = pendingLetters.toString()
+        if ((pendingWord == "ne" || pendingWord == "nu") && (ch == ' ' || ch == '\t')) {
             pendingNSpaces.append(ch)
             return
         }
@@ -250,8 +251,7 @@ class IncrementalReplyDecoder(private val targetKey: String = "reply") {
         pendingLetters.setLength(0)
         awaitingNWord = false
         val prefix: CharSequence = when (pendingSink) { 0 -> out; 1 -> keyBuffer; else -> "" }
-        if (word.isNotEmpty() && word in N_COMMANDS &&
-            !isNewlineBeforeEExpression(word, following, hasTrailingFormulaOpener(prefix))) {
+        if (word in N_COMMANDS && !isJsonNewlineBeforeFormulaExpression(word, following, prefix)) {
             // 命令名整体按字面量输出（含开头的 `\`）。
             emitPending('\\')
             for (c in word) emitCurrentAsPlain(c)

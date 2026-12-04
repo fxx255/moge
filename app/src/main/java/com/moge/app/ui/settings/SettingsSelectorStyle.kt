@@ -20,11 +20,16 @@ import com.moge.app.ui.theme.MogeTheme
 @Composable
 internal fun settingsSelectorColors(): TextFieldColors {
     val stroke = MogeTheme.paper.cardStroke
+    val keyin = MogeTheme.keyin
     return OutlinedTextFieldDefaults.colors(
         // The label sits across the outline. Let both the notch and the field show the same card surface.
         focusedContainerColor = Color.Transparent,
         unfocusedContainerColor = Color.Transparent,
-        unfocusedBorderColor = if (MogeTheme.frame != null) stroke else stroke.copy(alpha = 0.6f),
+        unfocusedBorderColor = when {
+            keyin != null -> MaterialTheme.colorScheme.outline
+            MogeTheme.frame != null -> stroke
+            else -> stroke.copy(alpha = 0.6f)
+        },
     )
 }
 
@@ -39,6 +44,7 @@ internal fun ExposedDropdownMenuBoxScope.SettingsSelectorMenu(
 ) {
     val density = LocalDensity.current
     val frame = MogeTheme.frame
+    val keyin = MogeTheme.keyin
     val stroke = MogeTheme.paper.cardStroke
     ExposedDropdownMenu(
         expanded = expanded,
@@ -46,9 +52,9 @@ internal fun ExposedDropdownMenuBoxScope.SettingsSelectorMenu(
         shape = shape,
         containerColor = MaterialTheme.colorScheme.surface,
         tonalElevation = 0.dp,
-        shadowElevation = frame?.dropdownElevation ?: 6.dp,
+        shadowElevation = if (keyin?.enhanced == true) 0.dp else frame?.dropdownElevation ?: 6.dp,
         modifier = modifier.heightIn(max = 320.dp)
-            .border(1.dp, if (frame != null) stroke else stroke.copy(alpha = 0.5f), shape),
+            .border(1.dp, if (frame != null || keyin != null) stroke else stroke.copy(alpha = 0.5f), shape),
     ) {
         // Popup installs platform density. Keep the options in the same scale as the field.
         CompositionLocalProvider(LocalDensity provides density) { content() }

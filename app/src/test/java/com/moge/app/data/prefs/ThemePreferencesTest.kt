@@ -28,6 +28,11 @@ class ThemePreferencesTest {
             assertEquals(Appearance.CHALK, selected.settings.appearance)
             assertEquals("Reader", selected.settings.nickname)
 
+            repository.setThemeStyle(ThemeStyle.KEYIN)
+            val keyin = SettingsRepository(fixture.store).themedSettings.first()
+            assertEquals(ThemePreferences(ThemeStyle.KEYIN, ThemeContrast.ENHANCED), keyin.theme)
+            assertEquals(selected.settings, keyin.settings)
+
             repository.setThemeStyle(ThemeStyle.DEFAULT)
             val restored = repository.themedSettings.first()
             assertEquals(ThemePreferences(ThemeStyle.DEFAULT, ThemeContrast.ENHANCED), restored.theme)

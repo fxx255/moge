@@ -11,13 +11,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -58,8 +61,18 @@ internal fun PageSwipeSurface(
     val left by rememberUpdatedState(onLeft)
     val right by rememberUpdatedState(onRight)
     val active by rememberUpdatedState(enabled)
-    val interactive by rememberUpdatedState(LocalInteractivePageSwipe.current)
+    val interactive = LocalInteractivePageSwipe.current
     val config = LocalViewConfiguration.current
+    val input = remember {
+        PageSwipeInput(
+            acceptsDown = { active && !exclusions.contains(it) },
+            acceptsDirection = { active && if (it < 0) left != null else right != null },
+        )
+    }
+    DisposableEffect(interactive, input) {
+        interactive?.input = input
+        onDispose { if (interactive?.input === input) interactive.input = null }
+    }
     Box(modifier.fillMaxSize().onGloballyPositioned { rootOrigin = it.localToRoot(Offset.Zero) }
         .semantics {
             customActions = if (!enabled) emptyList() else buildList {
@@ -67,55 +80,70 @@ internal fun PageSwipeSurface(
                 if (onRight != null) add(CustomAccessibilityAction(rightLabel) { right?.invoke(); true })
             }
         }
-        .pointerInput(exclusions, config) {
+        .pointerInput(interactive, input, config) {
             val threshold = 72.dp.toPx()
             awaitEachGesture {
                 // Native selectable TextViews can consume DOWN; inspect before their handling.
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                if (!active || exclusions.contains(rootOrigin + down.position)) return@awaitEachGesture
-                var horizontal = false
-                var tracking: InteractivePageSwipe? = null
-                var released = false
-                val velocity = VelocityTracker().apply { addPosition(down.uptimeMillis, down.position) }
-                try { while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                    if (!active || event.changes.size != 1) break
-                    val change = event.changes.single()
-                    // Compose represents Android ACTION_CANCEL as an already-consumed UP.
-                    // Check before consuming our own horizontal drag, or it looks like release.
-                    if (!change.pressed && change.isConsumed) break
-                    velocity.addPosition(change.uptimeMillis, change.position)
-                    if (change.id != down.id) break
-                    val delta = change.position - down.position
-                    if (!horizontal) {
-                        if (change.uptimeMillis - down.uptimeMillis >= config.longPressTimeoutMillis) break
-                        if (abs(delta.y) > config.touchSlop && abs(delta.y) >= abs(delta.x)) break
-                        if (abs(delta.x) > config.touchSlop * 2 && abs(delta.x) > abs(delta.y) * 1.5f) {
-                            if ((delta.x < 0 && left == null) || (delta.x > 0 && right == null)) break
-                            horizontal = true
-                            interactive?.let {
-                                if (!it.start(if (delta.x > 0) 1 else -1, size.width.toFloat())) break
-                                tracking = it
+                if (!input.acceptsDown(rootOrigin + down.position)) return@awaitEachGesture
+                trackPageSwipe(down, config, enabled = { active }) { direction ->
+                    when {
+                        !input.acceptsDirection(direction) -> null
+                        interactive != null -> interactive.takeIf { it.start(direction, size.width.toFloat()) }
+                        else -> object : PageSwipeDrag {
+                            override fun drag(displacement: Float) = Unit
+
+                            override fun release(displacement: Float, velocity: Float, cancelled: Boolean) {
+                                if (!cancelled && abs(displacement) >= threshold) {
+                                    if (displacement < 0) left?.invoke() else right?.invoke()
+                                }
                             }
                         }
                     }
-                    if (horizontal) {
-                        change.consume()
-                        tracking?.drag(delta.x)
-                    }
-                    if (!change.pressed) {
-                        if (tracking != null) {
-                            tracking.release(velocity.calculateVelocity().x,
-                                cancelled = abs(delta.x) <= abs(delta.y) * 1.5f)
-                            released = true
-                        } else if (horizontal && abs(delta.x) >= threshold && abs(delta.x) > abs(delta.y) * 1.5f) {
-                            if (delta.x < 0) left?.invoke() else right?.invoke()
-                        }
-                        break
-                    }
-                } } finally { if (!released) tracking?.release(0f, cancelled = true) }
+                }
             }
         }) {
         CompositionLocalProvider(LocalSwipeExclusions provides exclusions, content = content)
+    }
+}
+
+/** The same lock, velocity and cancellation rules apply to an uninterrupted or retained touch. */
+internal suspend fun AwaitPointerEventScope.trackPageSwipe(
+    down: PointerInputChange,
+    config: ViewConfiguration,
+    enabled: () -> Boolean = { true },
+    start: (direction: Int) -> PageSwipeDrag?,
+) {
+    var drag: PageSwipeDrag? = null
+    val velocity = VelocityTracker().apply { addPosition(down.uptimeMillis, down.position) }
+    try {
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (!enabled() || event.changes.size != 1) break
+            val change = event.changes.single()
+            // Android ACTION_CANCEL arrives as an already-consumed UP.
+            if (change.id != down.id || (!change.pressed && change.isConsumed)) break
+            velocity.addPosition(change.uptimeMillis, change.position)
+            val delta = change.position - down.position
+            val horizontal = abs(delta.x) > abs(delta.y) * 1.5f
+            if (drag == null) {
+                if (change.uptimeMillis - down.uptimeMillis >= config.longPressTimeoutMillis) break
+                if (abs(delta.y) > config.touchSlop && abs(delta.y) >= abs(delta.x)) break
+                if (horizontal && abs(delta.x) > config.touchSlop * 2) {
+                    drag = start(if (delta.x > 0) 1 else -1) ?: break
+                }
+            }
+            drag?.let {
+                change.consume()
+                it.drag(delta.x)
+                if (!change.pressed) {
+                    drag = null
+                    it.release(delta.x, velocity.calculateVelocity().x, cancelled = !horizontal)
+                }
+            }
+            if (!change.pressed) break
+        }
+    } finally {
+        drag?.release(0f, 0f, cancelled = true)
     }
 }

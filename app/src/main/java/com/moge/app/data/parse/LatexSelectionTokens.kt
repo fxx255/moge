@@ -44,11 +44,16 @@ private class LatexTokenReader(private val source: String) {
         if (command == "left") return pairedEnd(end, "\\left", "\\right", delimiter = true)
         if (command == "begin") return pairedEnd(end, "\\begin", "\\end", delimiter = false)
         if (command == "sqrt" && source.getOrNull(end) == '[') end = groupEnd(end, '[', ']')
+        if (command == "xleftrightarrow") {
+            var option = end
+            while (source.getOrNull(option)?.isWhitespace() == true) option++
+            if (source.getOrNull(option) == '[') end = groupEnd(option, '[', ']')
+        }
         val arguments = when (command) {
             "frac", "dfrac", "tfrac", "binom", "dbinom", "tbinom", "overset", "underset" -> 2
             "sqrt", "mathcal", "mathbf", "mathrm", "mathit", "mathbb", "mathsf", "mathtt",
             "boldsymbol", "text", "operatorname", "overline", "underline", "hat", "bar", "vec",
-            "tilde", "widehat", "widetilde", "boxed", "fbox" -> 1
+            "tilde", "widehat", "widetilde", "boxed", "fbox", "xleftrightarrow" -> 1
             else -> 0
         }
         repeat(arguments) { end = atomEnd(end) }

@@ -9,9 +9,12 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -89,6 +92,7 @@ internal fun PaperNavHost(
     val savedState = rememberSaveableStateHolder()
     val initialId = remember { current?.id }
     BackHandler(session != null || backStack.size > 1) {
+        swipe.cancelFollowUp()
         if (session != null) swipe.release(0f, cancelled = true) else nav.popBackStack()
     }
     LaunchedEffect(finishing) { if (finishing != null) swipe.finishTransitions() }
@@ -156,18 +160,36 @@ internal fun PaperNavHost(
                     }
                 }
             } }
-            if (session != null) Box(Modifier.fillMaxSize().pointerInput(Unit) {
-                // A second touch during settling must not activate a button whose ink is moving.
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).consume()
-                    do {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        event.changes.forEach { it.consume() }
-                    } while (event.changes.any { it.pressed })
-                }
-            })
+            PaperSwipeTouchShield(swipe)
         }
     }
+}
+
+@Composable
+private fun PaperSwipeTouchShield(swipe: PaperSwipeNavigation) {
+    var retainingTouch by remember { mutableStateOf(false) }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    val config = LocalViewConfiguration.current
+    if (swipe.session == null && swipe.finishing == null && !retainingTouch) return
+
+    Box(Modifier.fillMaxSize()
+        .onGloballyPositioned { origin = it.localToRoot(Offset.Zero) }
+        .pointerInput(swipe, config) {
+            awaitEachGesture {
+                // Shield moving controls from taps, but let a new horizontal drag survive the handoff.
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                down.consume()
+                val source = swipe.followUpSource(origin + down.position) ?: return@awaitEachGesture
+                retainingTouch = true
+                try {
+                    trackPageSwipe(down, config) { direction ->
+                        swipe.retainFollowUp(source, direction, size.width.toFloat())
+                    }
+                } finally {
+                    retainingTouch = false
+                }
+            }
+        })
 }
 
 /** Resolve a neighbour at gesture start, using the latest page mode and conversation ID. */
@@ -180,10 +202,16 @@ internal fun PaperSwipeDestination(
     val navigation = LocalPaperSwipeNavigation.current
     val resolve by rememberUpdatedState(target)
     val gesture = remember(navigation, entry) { navigation?.let { host -> object : InteractivePageSwipe {
+        override var input: PageSwipeInput? = null
         override fun start(direction: Int, width: Float): Boolean =
             resolve(direction)?.let { host.start(entry, it, direction, width) } ?: false
         override fun drag(displacement: Float) = host.drag(displacement)
-        override fun release(velocity: Float, cancelled: Boolean) = host.release(velocity, cancelled)
+        override fun release(displacement: Float, velocity: Float, cancelled: Boolean) =
+            host.release(velocity, cancelled, displacement)
     } } }
+    DisposableEffect(navigation, entry, gesture) {
+        if (navigation != null && gesture != null) navigation.registerGesture(entry, gesture)
+        onDispose { if (navigation != null && gesture != null) navigation.unregisterGesture(entry, gesture) }
+    }
     CompositionLocalProvider(LocalInteractivePageSwipe provides gesture, content = content)
 }

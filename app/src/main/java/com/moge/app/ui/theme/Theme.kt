@@ -22,6 +22,7 @@ val LocalPaperColors = staticCompositionLocalOf { PaperExtras }
 internal val LocalThemePreferences = staticCompositionLocalOf { ThemePreferences() }
 private val LocalEditorialColors = staticCompositionLocalOf<EditorialColors?> { null }
 private val LocalFrameColors = staticCompositionLocalOf<FrameColors?> { null }
+private val LocalKeyinColors = staticCompositionLocalOf<KeyinColors?> { null }
 private val LocalEnhancedContrast = staticCompositionLocalOf { false }
 
 // Slightly softer controls retain the paper theme's restrained geometry.
@@ -64,6 +65,7 @@ fun MogeTheme(
                 LocalPaperColors provides palette.paper,
                 LocalEditorialColors provides palette.editorial,
                 LocalFrameColors provides palette.frame,
+                LocalKeyinColors provides palette.keyin,
                 LocalEnhancedContrast provides enhanced,
                 LocalPaperMotionEnabled provides motionEnabled,
             ) {
@@ -87,6 +89,8 @@ object MogeTheme {
         @Composable @ReadOnlyComposable get() = LocalEditorialColors.current
     internal val frame: FrameColors?
         @Composable @ReadOnlyComposable get() = LocalFrameColors.current
+    internal val keyin: KeyinColors?
+        @Composable @ReadOnlyComposable get() = LocalKeyinColors.current
     internal val enhancedContrast: Boolean
         @Composable @ReadOnlyComposable get() = LocalEnhancedContrast.current
 }

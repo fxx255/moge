@@ -12,13 +12,13 @@ internal fun listMarkerAccent(chalk: Boolean): Int = if (chalk) 0xFF9DB9AE.toInt
 
 @Composable
 internal fun markdownMarkerAccent(): Int =
-    if (MogeTheme.editorial != null || MogeTheme.frame != null || MogeTheme.enhancedContrast)
+    if (MogeTheme.editorial != null || MogeTheme.frame != null || MogeTheme.keyin != null || MogeTheme.enhancedContrast)
         MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
     else listMarkerAccent(MogeTheme.paper.isChalk)
 
 @Composable
 internal fun markdownSelectionAlpha(): Int = when {
     MogeTheme.enhancedContrast -> 18
-    MogeTheme.editorial != null || MogeTheme.frame != null -> 31
+    MogeTheme.editorial != null || MogeTheme.frame != null || MogeTheme.keyin != null -> 31
     else -> 64
 }

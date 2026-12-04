@@ -21,6 +21,27 @@ class ThemePaletteTest {
         assertSame(ChalkExtras, dark.paper)
         assertNull(light.editorial)
         assertNull(dark.editorial)
+        assertNull(light.keyin)
+        assertNull(dark.keyin)
+    }
+
+    @Test
+    fun keyinPlaqueAndPressedSelectionRemainLegibleInEveryMode() {
+        for (dark in listOf(false, true)) for (enhanced in listOf(false, true)) {
+            val appearance = appearancePalette(ThemeStyle.KEYIN, dark, enhanced)
+            val keyin = requireNotNull(appearance.keyin)
+            val colors = appearance.colors
+            val threshold = if (enhanced) 7.0 else 4.5
+            val pressed = colors.onBackground.copy(alpha = 0.14f).compositeOver(keyin.plaque)
+            for (base in listOf(keyin.plaque, pressed) +
+                (if (enhanced) emptyList() else listOf(keyin.faceLight, keyin.faceShade, keyin.wellLight))) {
+                checkContrast(colors.onBackground, base, threshold, "Keyin title dark=$dark enhanced=$enhanced")
+            }
+            val pressedCard = colors.onPrimaryContainer.copy(alpha = 0.12f).compositeOver(keyin.selectedPaper)
+            checkContrast(colors.onSurfaceVariant, pressedCard, threshold, "Keyin pressed card")
+            checkContrast(colors.primary, pressedCard, 3.0, "Keyin pressed selection mark")
+            checkContrast(keyin.edge, pressed, 3.0, "Keyin pressed outline")
+        }
     }
 
     @Test

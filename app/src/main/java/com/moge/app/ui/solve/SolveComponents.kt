@@ -86,6 +86,8 @@ import com.moge.app.ui.components.TornPaperNote
 import com.moge.app.ui.components.dashedBorder
 import com.moge.app.ui.components.marginLine
 import com.moge.app.ui.components.paperCard
+import com.moge.app.ui.components.keyinCardFinish
+import com.moge.app.ui.theme.KeyinStyle
 import com.moge.app.data.parse.replaceFigureAnchors
 import com.moge.app.ui.markdown.PreserveMarkdownReadingPosition
 import com.moge.app.ui.markdown.AnswerMarkdownBody
@@ -235,8 +237,12 @@ internal fun AnswerSheet(
     val strings = rememberAppStrings()
     val paper = MogeTheme.paper
     val editorial = MogeTheme.editorial
-    val answerPaper = if (editorial == null) Modifier.paperCard(MaterialTheme.colorScheme.surface, paper.cardStroke) else Modifier
-    val answerPadding = if (editorial != null || MogeTheme.frame != null) PaddingValues(12.dp)
+    val keyin = MogeTheme.keyin
+    val answerPaper = if (editorial == null) {
+        Modifier.paperCard(MaterialTheme.colorScheme.surface, paper.cardStroke)
+            .then(if (keyin != null) Modifier.keyinCardFinish(keyin, 6.dp) else Modifier)
+    } else Modifier
+    val answerPadding = if (editorial != null || MogeTheme.frame != null || keyin != null) PaddingValues(12.dp)
         else PaddingValues(start = 40.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
     val motion = MogeTheme.motionEnabled
     val generating = item.state == AnswerState.PREPARING || item.state == AnswerState.STREAMING
@@ -478,10 +484,12 @@ internal fun FollowUpBar(
 ) {
     val strings = rememberAppStrings()
     val motionEnabled = MogeTheme.motionEnabled
+    val keyin = MogeTheme.keyin
     val navigationPaper = LocalPaperNavigationScope.current
     var composerHeightPx by remember { mutableIntStateOf(0) }
     val shadowStrength = when {
         MogeTheme.enhancedContrast || MogeTheme.frame != null -> 0f
+        keyin != null -> KeyinStyle.composerShadowStrength
         MogeTheme.editorial != null -> ConversationComposerStyle.editorialShadowStrength
         else -> 1f
     }
@@ -531,9 +539,10 @@ internal fun FollowUpBar(
                 }
                 .paperCard(
                     MaterialTheme.colorScheme.surface,
-                    MogeTheme.paper.cardStroke,
+                    if (keyin != null) MaterialTheme.colorScheme.outline else MogeTheme.paper.cardStroke,
                     radius = ConversationComposerStyle.cornerRadius,
-                ),
+                ).then(if (keyin != null) Modifier.keyinCardFinish(keyin, ConversationComposerStyle.cornerRadius)
+                    else Modifier),
         ) {
             Row(
                 Modifier.fillMaxWidth().onSizeChanged { composerHeightPx = it.height }

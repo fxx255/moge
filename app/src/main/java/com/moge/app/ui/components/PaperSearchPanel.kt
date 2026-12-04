@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.moge.app.ui.theme.MogeTheme
 import com.moge.app.ui.theme.PaperSearchStyle
+import com.moge.app.ui.theme.KeyinStyle
 import kotlinx.coroutines.launch
 
 internal val PaperSearchPanelCornerRadius = PaperSearchStyle.panelCornerRadius
@@ -62,6 +63,7 @@ internal fun PaperSearchPanel(
     val motion = MogeTheme.motionEnabled
     val editorial = MogeTheme.editorial
     val frame = MogeTheme.frame
+    val keyin = MogeTheme.keyin
     val colors = MaterialTheme.colorScheme
     val enhanced = MogeTheme.enhancedContrast
     Surface(
@@ -79,8 +81,12 @@ internal fun PaperSearchPanel(
         color = if (editorial != null) Color.Transparent else MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = if (editorial == null) BorderStroke(PaperSearchStyle.panelBorderWidth,
-            if (frame != null) colors.outline else colors.outlineVariant) else null,
-        shadowElevation = if (frame != null || editorial != null || enhanced) 0.dp else PaperSearchStyle.panelElevation,
+            keyin?.seam ?: if (frame != null) colors.outline else colors.outlineVariant) else null,
+        shadowElevation = when {
+            frame != null || editorial != null || enhanced -> 0.dp
+            keyin != null -> KeyinStyle.panelElevation
+            else -> PaperSearchStyle.panelElevation
+        },
     ) {
         Column(Modifier.padding(7.dp)) {
             TextField(
@@ -98,14 +104,14 @@ internal fun PaperSearchPanel(
                     focusedContainerColor = MogeTheme.paper.scratch,
                     unfocusedContainerColor = MogeTheme.paper.scratch,
                     disabledContainerColor = MogeTheme.paper.scratch,
-                    focusedIndicatorColor = if (frame != null) colors.primary else Color.Transparent,
+                    focusedIndicatorColor = if (frame != null || keyin != null) colors.primary else Color.Transparent,
                     unfocusedIndicatorColor = Color.Transparent,
                     disabledIndicatorColor = Color.Transparent,
                 ),
                 modifier = Modifier.fillMaxWidth().excludePageSwipe().semantics { contentDescription = hint }
                     .then(when {
                         editorial != null -> Modifier.editorialInset(editorial, PaperSearchStyle.fieldCornerRadius)
-                        frame != null -> Modifier.border(PaperSearchStyle.panelBorderWidth, colors.outline,
+                        frame != null || keyin != null -> Modifier.border(PaperSearchStyle.panelBorderWidth, colors.outline,
                             RoundedCornerShape(PaperSearchStyle.fieldCornerRadius))
                         else -> Modifier
                     }),

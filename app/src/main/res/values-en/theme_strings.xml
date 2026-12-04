@@ -3,6 +3,7 @@
     <string name="theme_style_default">Default</string>
     <string name="theme_style_plain_paper">Plain Paper</string>
     <string name="theme_style_frame">Frame</string>
+    <string name="theme_style_keyin">Debossed</string>
     <string name="theme_mode_light">Light</string>
     <string name="theme_mode_dark">Dark</string>
     <string name="theme_contrast">Contrast</string>

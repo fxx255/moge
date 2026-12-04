@@ -21,7 +21,7 @@ internal object PaperTextColors {
         @Composable @ReadOnlyComposable
         get() = with(MaterialTheme.colorScheme) {
             when {
-                MogeTheme.frame != null -> onSurfaceVariant
+                MogeTheme.frame != null || MogeTheme.keyin != null -> onSurfaceVariant
                 MogeTheme.editorial != null -> onSurface
                 else -> primary
             }
@@ -30,7 +30,7 @@ internal object PaperTextColors {
     val metadata: Color
         @Composable @ReadOnlyComposable
         get() = with(MaterialTheme.colorScheme) {
-            if (MogeTheme.editorial != null || MogeTheme.frame != null) onSurfaceVariant else primary
+            if (MogeTheme.editorial != null || MogeTheme.frame != null || MogeTheme.keyin != null) onSurfaceVariant else primary
         }
 }
 

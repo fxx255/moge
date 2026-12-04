@@ -52,6 +52,7 @@ internal fun PaperStripHeader(
     val paper = MogeTheme.paper
     val editorial = MogeTheme.editorial
     val frame = MogeTheme.frame
+    val keyin = MogeTheme.keyin
     val background = MaterialTheme.colorScheme.background
     val line = PaperHeaderColors.outline
     val shadow = PaperHeaderColors.shadow
@@ -63,7 +64,7 @@ internal fun PaperStripHeader(
     val poseProgress = { navigation?.effectivePose()?.first?.let { ((it + 2f) / 4f).coerceIn(0f, 1f) }
         ?: progress().coerceIn(0f, 1f) }
     Box(modifier.testTag("paper-strip-header").padding(top = PaperHeaderTopGap)) {
-        if (navigation == null && showUnderlay && frame == null) Box(Modifier.matchParentSize().drawBehind {
+        if (navigation == null && showUnderlay && frame == null && keyin == null) Box(Modifier.matchParentSize().drawBehind {
             if (editorial == null) drawPaperUnderlay(size, underlayTilt * (2f * progress().coerceIn(0f, 1f) - 1f),
                 paper.headerUnderlay, line)
         })
@@ -79,7 +80,7 @@ internal fun PaperStripHeader(
                 .graphicsLayer { translationY = -paperHeaderLift(poseProgress()) }
                 .then(if (navigation == null) Modifier.drawBehind {
                     when {
-                        frame != null -> drawRect(background)
+                        frame != null || keyin != null -> drawRect(background)
                         editorial != null -> drawEditorialHeader(size, background, editorial)
                         else -> drawPaperFront(size, poseProgress(), paper.headerPaper, line, shadow)
                     }

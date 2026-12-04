@@ -55,6 +55,7 @@ import com.moge.app.ui.photo.THUMB_MAX_PX
 import com.moge.app.ui.photo.Thumbnail
 import com.moge.app.ui.photo.rememberThumbnail
 import com.moge.app.ui.theme.MogeTheme
+import com.moge.app.ui.theme.KeyinStyle
 import com.moge.app.ui.theme.PaperTextColors
 import com.moge.app.domain.ConversationExportSource
 import com.moge.app.ui.export.ConversationPdfDialog
@@ -239,11 +240,15 @@ internal fun HistoryContent(
     if (deleteOpen && state.selecting) {
         val editorial = MogeTheme.editorial
         val frame = MogeTheme.frame
+        val keyin = MogeTheme.keyin
         val shape = AlertDialogDefaults.shape
         val dialogStyle = when {
             frame != null -> Modifier
                 .shadow(frame.dialogElevation, shape)
                 .border(frame.cardBorderWidth, MaterialTheme.colorScheme.outline, shape)
+            keyin != null -> Modifier
+                .shadow(if (keyin.enhanced) 0.dp else KeyinStyle.panelElevation, shape)
+                .border(KeyinStyle.outline, keyin.seam, shape)
             editorial == null -> Modifier
             editorial.enhanced -> Modifier.border(1.dp, editorial.outline, shape)
             else -> Modifier.shadow(EditorialDialogElevation, shape)
@@ -251,7 +256,7 @@ internal fun HistoryContent(
         AlertDialog(
             onDismissRequest = { deleteOpen = false },
             modifier = dialogStyle,
-            containerColor = if (editorial != null || frame != null) MaterialTheme.colorScheme.surface
+            containerColor = if (editorial != null || frame != null || keyin != null) MaterialTheme.colorScheme.surface
                 else AlertDialogDefaults.containerColor,
             title = { Text(strings.text(R.string.ui_delete_1_s_conversations_a9236, state.selectedIds.size)) },
             text = { Text(strings.text(R.string.ui_conversations_and_messages_will_be_permanently_deleted_saved_fd14f)) },
@@ -337,8 +342,10 @@ private fun HistoryCard(
     val editorial = MogeTheme.editorial
     val frame = MogeTheme.frame
     val colors = MaterialTheme.colorScheme
+    val keyin = MogeTheme.keyin
     val background = when {
         editorial != null -> if (selected) colors.surfaceVariant else Color.Transparent
+        keyin != null && selected -> keyin.selectedPaper
         selected -> colors.primaryContainer
         else -> colors.surface
     }
@@ -346,6 +353,9 @@ private fun HistoryCard(
         editorial != null -> Modifier.editorialHistoryRow(editorial, selected)
         frame != null && selected -> Modifier.frameSelection(colors.primary, frame)
         frame != null -> Modifier.border(frame.cardBorderWidth, colors.outline, shape)
+        keyin != null -> Modifier.border(KeyinStyle.outline, keyin.seam, shape)
+            .keyinCardFinish(keyin, 8.dp)
+            .then(if (selected) Modifier.keyinSelection(colors.primary, keyin) else Modifier)
         selected -> Modifier.border(2.dp, colors.primary, shape)
         else -> Modifier
     }
@@ -372,7 +382,7 @@ private fun HistoryCard(
                 }
                 Text(conversation.title, style = MaterialTheme.typography.titleMedium, maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
-                    color = if (frame != null && selected) colors.onPrimaryContainer else colors.onSurface,
+                    color = if ((frame != null || keyin != null) && selected) colors.onPrimaryContainer else colors.onSurface,
                     modifier = Modifier.weight(1f))
                 Icon(if (selected) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
                     null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 4.dp).size(24.dp).alpha(if (selecting) 1f else 0f))

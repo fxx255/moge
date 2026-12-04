@@ -137,7 +137,7 @@ private val DUPLICATE_LATEX_COMMANDS = setOf(
     "mu", "nabla", "neq", "notin", "nu", "omega", "partial", "pi", "pm",
     "prod", "quad", "qquad", "rho", "right", "sigma", "sin", "sqrt", "sum",
     "tan", "tau", "theta", "times", "to", "setminus", "text", "mathrm", "mathbf", "mathbb",
-    "mathcal", "operatorname", "begin", "end",
+    "mathcal", "operatorname", "begin", "end", "xleftrightarrow",
 )
 
 /**

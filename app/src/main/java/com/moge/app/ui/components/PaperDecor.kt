@@ -68,11 +68,13 @@ fun GridPaper(
     val background = MaterialTheme.colorScheme.background
     val editorial = MogeTheme.editorial
     val frame = MogeTheme.frame
+    val keyin = MogeTheme.keyin
     Box(
         modifier = when {
             hasNavigationPaper() -> modifier
             editorial != null -> modifier.editorialCanvas(background, editorial)
             frame != null -> modifier.frameCanvas(background, frame)
+            keyin != null -> modifier.background(background)
             else -> modifier.gridPaper(background, MogeTheme.paper.grid, offsetY = offsetY)
         },
         content = content,
@@ -99,6 +101,9 @@ fun Modifier.highlighter(color: Color, coverage: Float = 0.46f, progress: () -> 
     drawPath(path, color)
 }
 
+internal val HighlightedTitleStartInset = 4.dp
+internal val HighlightedTitleEndInset = 5.dp
+
 /** 页面标题：衬线体 + 荧光笔下划。 */
 @Composable
 fun HighlightedTitle(
@@ -111,7 +116,7 @@ fun HighlightedTitle(
 ) {
     // Fade/slide animations render into a layer bounded by this layout. Reserve
     // the highlighter's overhang inside it so its uneven ends survive the fade.
-    Box(modifier.padding(start = 4.dp, end = 5.dp)) {
+    Box(modifier.padding(start = HighlightedTitleStartInset, end = HighlightedTitleEndInset)) {
         Text(
             text = text,
             style = style,

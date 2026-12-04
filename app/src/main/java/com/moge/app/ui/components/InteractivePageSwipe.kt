@@ -1,12 +1,22 @@
 package com.moge.app.ui.components
 
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.geometry.Offset
+
+internal interface PageSwipeDrag {
+    fun drag(displacement: Float)
+    fun release(displacement: Float, velocity: Float, cancelled: Boolean)
+}
+
+internal class PageSwipeInput(
+    val acceptsDown: (Offset) -> Boolean,
+    val acceptsDirection: (Int) -> Boolean,
+)
 
 /** Direct manipulation is separate from the screen's accessible navigation actions. */
-internal interface InteractivePageSwipe {
+internal interface InteractivePageSwipe : PageSwipeDrag {
+    var input: PageSwipeInput?
     fun start(direction: Int, width: Float): Boolean
-    fun drag(displacement: Float)
-    fun release(velocity: Float, cancelled: Boolean)
 }
 
 internal val LocalInteractivePageSwipe = staticCompositionLocalOf<InteractivePageSwipe?> { null }

@@ -11,6 +11,7 @@ internal data class AppearancePalette(
     val paper: PaperColors,
     val editorial: EditorialColors? = null,
     val frame: FrameColors? = null,
+    val keyin: KeyinColors? = null,
 )
 
 @Immutable
@@ -41,6 +42,7 @@ internal fun appearancePalette(style: ThemeStyle, dark: Boolean, enhanced: Boole
             else -> if (enhanced) EnhancedPlainLight else PlainLight
         }
         ThemeStyle.FRAME -> framePalette(dark, enhanced)
+        ThemeStyle.KEYIN -> keyinPalette(dark, enhanced)
     }
 
 internal data class Tones(

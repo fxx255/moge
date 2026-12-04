@@ -42,7 +42,7 @@ private fun prepareProse(source: String): String =
 
 /** Repair standalone escaped breaks, keeping TeX commands and braced arguments literal. */
 private fun normalizeStandaloneEscapedBreaks(source: String): String {
-    if ("\\n" !in source) return source
+    if ("\\n" !in source && "\\\n" !in source && "\\\r\n" !in source) return source
     var inMath = false
     var mathBraceDepth = 0
     var copiedUntil = 0
@@ -68,6 +68,12 @@ private fun normalizeStandaloneEscapedBreaks(source: String): String {
             if (inMath) mathBraceDepth++
         } else if (token.value == "}") {
             if (inMath && mathBraceDepth > 0) mathBraceDepth--
+        } else if (token.value == "\\") {
+            if (inMath && mathBraceDepth == 0) {
+                // Keep the physical newline. An escaped backslash (a TeX row break) is skipped above.
+                out.append(source, copiedUntil, token.range.first)
+                copiedUntil = token.range.last + 1
+            }
         } else if (if (inMath) mathBraceDepth == 0 else !source.hasCodeIndentAt(token.range.first)) {
             // A standalone \n is not a TeX command. In particular, providers sometimes leave
             // it immediately before the closing $$, causing the entire formula to fail.
@@ -78,7 +84,7 @@ private fun normalizeStandaloneEscapedBreaks(source: String): String {
     return out.append(source, copiedUntil, source.length).toString()
 }
 
-private val STANDALONE_BREAK_TOKENS = Regex("""\$\$|[{}]|\\n(?=[ \t]*(?:\r?\n|$|\$\$))""")
+private val STANDALONE_BREAK_TOKENS = Regex("""\$\$|[{}]|\\(?=\r?\n)|\\n(?=[ \t]*(?:\r?\n|$|\$\$))""")
 private val LEADING_E_COMMAND = Regex("""[ \t\r\n]*\\ne(?![A-Za-z])[ \t]*""")
 
 private val CODE_TOKEN = Regex("(?m)^[ \\t]{0,3}(`{3,}|~{3,})[^\\n]*(?:\\n|$)|`+")

@@ -53,10 +53,11 @@ fun PaperScaffold(
     val page = LocalPaperPageMotion.current
     val editorial = MogeTheme.editorial
     val frame = MogeTheme.frame
+    val keyin = MogeTheme.keyin
     val background = MaterialTheme.colorScheme.background
     val titleRule = when {
         hasPaperHeader -> Modifier
-        frame != null -> Modifier.drawBehind { drawRect(background) }
+        frame != null || keyin != null -> Modifier.drawBehind { drawRect(background) }
         editorial != null -> Modifier.drawBehind { drawEditorialHeader(size, background, editorial) }
         else -> Modifier
     }
@@ -71,7 +72,8 @@ fun PaperScaffold(
             if (onBack != null) PaperHeaderIconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.text(R.string.ui_back_11d02))
             } else Box(Modifier.padding(start = 12.dp))
-            FrameHeaderTitleSlot(Modifier.weight(1f)) { HighlightedTitle(title, modifier = Modifier.measureFrameTitle(), maxLines = 1,
+            FrameHeaderTitleSlot(Modifier.weight(1f)) { HighlightedTitle(title,
+                modifier = Modifier.measureFrameTitle().keyinTitlePlaque(), maxLines = 1,
                 style = if (hasPaperHeader) paperHeaderTitleStyle()
                     else MaterialTheme.typography.headlineMedium) }
             actions()
@@ -92,7 +94,7 @@ fun PaperScaffold(
         // 没有 Surface 托底，默认内容色是黑的；黑板主题下要显式换成墨色
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
             PaperHeaderLayout(Modifier.fillMaxSize().safeDrawingPadding(), header = header) { headerHeight ->
-                if (!hasPaperHeader && frame == null) PaperHeaderBackdrop(Modifier.fillMaxWidth()
+                if (!hasPaperHeader && frame == null && keyin == null) PaperHeaderBackdrop(Modifier.fillMaxWidth()
                     .height(headerHeight + 40.dp), offsetY = backgroundOffsetY)
                 Column(Modifier.fillMaxSize().then(page.readingModifier).drawWithContent {
                     if (hasPaperHeader) clipRect(top = PaperHeaderTopGap.toPx().coerceAtMost(size.height)) {

@@ -201,6 +201,28 @@ class ScreenshotFormulaRenderTest {
     }
 
     @Test
+    fun symbolRecoveryScreenshotRendersLatinUInAllThreeRows() {
+        val formulas = listOf("u_1=-1+2=1,", "u_2=1+0=1,", "u_3=1-2=-1.")
+        val body = "依次得到\n\n" + formulas.joinToString("\n\n") { "$$\n$it\n$$" }
+        val raw = buildJsonObject { put("reply", body) }.toString()
+        val decoder = IncrementalReplyDecoder()
+        val streamed = buildString { for (char in raw) append(decoder.append(char.toString())) }
+
+        val savedView = newView()
+        renderMarkdown(savedView, ReplyParser.parse(raw).reply, 900, Color.BLACK, Color.BLUE)
+        val streamingView = newView()
+        renderStreamingMarkdown(
+            streamingView, StreamingMarkdownTokenizer().document(streamed), 900, Color.BLACK, Color.BLUE,
+        )
+
+        for (view in listOf(savedView, streamingView)) {
+            val rendered = spans(view)
+            assertEquals(formulas, rendered.map { it.drawable.destination.trim() })
+            rendered.forEach { assertSpanDraws(view, it, 900) }
+        }
+    }
+
+    @Test
     fun `wide polynomial rejoins continuation terms with real TeX widths and rewraps when narrowed`() {
         val formula = """\begin{aligned}
             c(x)\bmod g(x)&=c_6(x^2+1)+c_5(x^2+x+1)\\
