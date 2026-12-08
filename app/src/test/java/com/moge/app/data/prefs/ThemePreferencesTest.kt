@@ -33,6 +33,13 @@ class ThemePreferencesTest {
             assertEquals(ThemePreferences(ThemeStyle.KEYIN, ThemeContrast.ENHANCED), keyin.theme)
             assertEquals(selected.settings, keyin.settings)
 
+            for (style in listOf(ThemeStyle.VERMILION, ThemeStyle.INDIGO)) {
+                repository.setThemeStyle(style)
+                val recording = SettingsRepository(fixture.store).themedSettings.first()
+                assertEquals(ThemePreferences(style, ThemeContrast.ENHANCED), recording.theme)
+                assertEquals(selected.settings, recording.settings)
+            }
+
             repository.setThemeStyle(ThemeStyle.DEFAULT)
             val restored = repository.themedSettings.first()
             assertEquals(ThemePreferences(ThemeStyle.DEFAULT, ThemeContrast.ENHANCED), restored.theme)

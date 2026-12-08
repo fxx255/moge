@@ -19,7 +19,7 @@ import javax.inject.Singleton
 @Database(
     entities = [ConversationEntity::class, MessageEntity::class, RequestEntity::class,
         NotebookCategoryEntity::class, NotebookEntryEntity::class, BranchSelectionEntity::class],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 @TypeConverters(InstantConverters::class)
@@ -29,6 +29,12 @@ abstract class MogeDatabase : RoomDatabase() {
     abstract fun notebookDao(): NotebookDao
 
     companion object {
+        val MIGRATION_7_8: Migration = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE request ADD COLUMN partial_answer TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         val MIGRATION_6_7: Migration = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE conversation ADD COLUMN title_user_edited INTEGER NOT NULL DEFAULT 0")
@@ -102,7 +108,7 @@ object DatabaseModule {
     fun provideDatabase(@ApplicationContext context: Context): MogeDatabase =
         Room.databaseBuilder(context, MogeDatabase::class.java, "moge.db")
             .addMigrations(MogeDatabase.MIGRATION_2_3, MogeDatabase.MIGRATION_3_4, MogeDatabase.MIGRATION_4_5,
-                MogeDatabase.MIGRATION_5_6, MogeDatabase.MIGRATION_6_7)
+                MogeDatabase.MIGRATION_5_6, MogeDatabase.MIGRATION_6_7, MogeDatabase.MIGRATION_7_8)
             .build()
 
     @Provides

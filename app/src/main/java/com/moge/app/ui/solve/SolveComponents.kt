@@ -248,9 +248,10 @@ internal fun AnswerSheet(
     val generating = item.state == AnswerState.PREPARING || item.state == AnswerState.STREAMING
     val elapsedMs = rememberAnswerElapsedMs(item.startedAtMs.takeIf { generating }, item.durationMs)
     val hasAnswer = item.finalAnswer.isNotBlank() && item.finalAnswer != item.text
-    val foldable = answerFirst && hasAnswer
+    val showSummary = hasAnswer && item.state != AnswerState.PREPARING
+    val foldable = answerFirst && showSummary &&
+        (item.state == AnswerState.COMPLETED || item.state == AnswerState.STREAMING)
     var expanded by rememberSaveable(item.id) { mutableStateOf(false) }
-    val showSummary = hasAnswer && item.state in setOf(AnswerState.COMPLETED, AnswerState.STREAMING)
     // The full lecture owns the figures when it is visible; summary references
     // stay readable without inserting the same figures twice.
     val summary = if (item.state == AnswerState.COMPLETED && (!foldable || expanded)) {
@@ -283,7 +284,7 @@ internal fun AnswerSheet(
             if (foldable) StreamingMarkdownBody(summary, streaming = generating, imagePaths = item.figurePaths,
                 appendUnreferencedImages = false, onImageClick = onOpenImages)
         }
-        if (foldable && item.state in setOf(AnswerState.COMPLETED, AnswerState.STREAMING)) {
+        if (foldable) {
             PaperExplanationFold(expanded, onToggle = { expanded = !expanded }) {
                 if (item.text.isEmpty()) GeneratingHint(strings.text(R.string.ui_preparing_full_solution_9a111))
                 else StreamingMarkdownBody(item.text, streaming = generating, imagePaths = item.figurePaths, onImageClick = onOpenImages)
@@ -487,6 +488,8 @@ internal fun FollowUpBar(
     val keyin = MogeTheme.keyin
     val navigationPaper = LocalPaperNavigationScope.current
     var composerHeightPx by remember { mutableIntStateOf(0) }
+    val finish = recordingFinish(state.conversationId == null && state.conversationMode == ConversationMode.SOLVE)
+    val radius = ConversationComposerStyle.cornerRadius
     val shadowStrength = when {
         MogeTheme.enhancedContrast || MogeTheme.frame != null -> 0f
         keyin != null -> KeyinStyle.composerShadowStrength
@@ -535,17 +538,19 @@ internal fun FollowUpBar(
                     } else {
                         elevation.toPx()
                     }
-                    shape = RoundedCornerShape(ConversationComposerStyle.cornerRadius)
+                    shape = RoundedCornerShape(radius)
                 }
                 .paperCard(
                     MaterialTheme.colorScheme.surface,
                     if (keyin != null) MaterialTheme.colorScheme.outline else MogeTheme.paper.cardStroke,
-                    radius = ConversationComposerStyle.cornerRadius,
-                ).then(if (keyin != null) Modifier.keyinCardFinish(keyin, ConversationComposerStyle.cornerRadius)
+                    radius = radius,
+                ).recordingComposerFinish(finish)
+                    .then(if (keyin != null) Modifier.keyinCardFinish(keyin, ConversationComposerStyle.cornerRadius)
                     else Modifier),
         ) {
             Row(
-                Modifier.fillMaxWidth().onSizeChanged { composerHeightPx = it.height }
+                Modifier.fillMaxWidth()
+                    .onSizeChanged { composerHeightPx = it.height }
                     .heightIn(min = 64.dp).padding(start = 4.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

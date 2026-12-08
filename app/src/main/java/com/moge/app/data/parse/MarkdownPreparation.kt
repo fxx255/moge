@@ -55,13 +55,18 @@ private fun normalizeStandaloneEscapedBreaks(source: String): String {
             mathBraceDepth = 0
             if (inMath && !source.hasCodeIndentAt(token.range.first)) {
                 // Also repair older saved replies whose JSON decoder already converted newline+e
-                // into \ne. Only a leading assignment or exponential qualifies.
+                // into \ne. Check the suffix before changing the leading command.
                 val leadingE = LEADING_E_COMMAND.matchAt(source, token.range.last + 1)
-                if (leadingE != null && isNewlineBeforeEExpression("ne",
-                        source.getOrNull(leadingE.range.last + 1), atFormulaStart = true)) {
-                    val slash = leadingE.range.first + leadingE.value.indexOf('\\')
-                    out.append(source, copiedUntil, slash).append('\n')
-                    copiedUntil = slash + 2 // leave the variable e and the assignment intact
+                if (leadingE != null) {
+                    val suffixStart = leadingE.range.last + 1
+                    val following = source.getOrNull(suffixStart)
+                    val hasMembershipCommand = following == '\\' &&
+                        matchMembershipCommand(source, suffixStart) == MembershipCommandMatch.MATCH
+                    if (isNewlineBeforeEExpression(following, atFormulaStart = true, hasMembershipCommand)) {
+                        val slash = leadingE.range.first + leadingE.value.indexOf('\\')
+                        out.append(source, copiedUntil, slash).append('\n')
+                        copiedUntil = slash + 2 // Keep the variable e and the rest of the formula.
+                    }
                 }
             }
         } else if (token.value == "{") {

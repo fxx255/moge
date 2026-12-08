@@ -64,6 +64,7 @@ internal fun ConversationScaffold(
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val strings = rememberAppStrings()
+    val finish = recordingFinish(newConversationMode != null)
     val density = LocalDensity.current
     var footerPixels by remember { mutableIntStateOf(0) }
     val view = LocalView.current
@@ -97,13 +98,16 @@ internal fun ConversationScaffold(
                         targetProgress = if (existing) 1f else 0f,
                         overlayZIndex = if (titleEditorVisible) 4f else 1f,
                         active = pageMotion.active,
+                        flatFace = finish != null,
                         modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth()
                             .zIndex(if (titleEditorVisible) 2f else 0f)
                             .then(if (titleEditorVisible) Modifier else Modifier.headerInputShield())) {
                         Column(Modifier.fillMaxWidth().testTag("conversation-header")
                             .semantics { conversationMode?.let { stateDescription = strings.text(R.string.ui_1_s_mode_3cfe2, strings.label(it)) } }
                             .animateContentSize(tween(if (motionEnabled) 200 else 0))) {
-                            Row(Modifier.fillMaxWidth().frameHeaderCorners().heightIn(min = PaperHeaderMinHeight)
+                            Row(Modifier.fillMaxWidth().frameHeaderCorners()
+                                .recordingHeaderFinish(finish)
+                                .heightIn(min = PaperHeaderMinHeight)
                                 .padding(start = 4.dp, end = 8.dp, top = 3.dp, bottom = 3.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)) {

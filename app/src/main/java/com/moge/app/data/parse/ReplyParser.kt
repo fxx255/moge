@@ -133,7 +133,11 @@ private fun isLatexNCommand(raw: String, start: Int, prefix: CharSequence): Bool
     }
     while (raw.getOrNull(i) == ' ' || raw.getOrNull(i) == '\t') i++
     val command = word.toString()
-    return command in LATEX_N_COMMANDS && !isJsonNewlineBeforeFormulaExpression(command, raw.getOrNull(i), prefix)
+    if (command !in LATEX_N_COMMANDS) return false
+    val following = raw.getOrNull(i)
+    val hasMembershipCommand = following != null && needsMembershipLookahead(command, following, prefix) &&
+        matchMembershipCommand(raw, i, jsonWire = true) == MembershipCommandMatch.MATCH
+    return !isJsonNewlineBeforeFormulaExpression(command, following, prefix, hasMembershipCommand)
 }
 
 /**

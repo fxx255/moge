@@ -146,6 +146,7 @@ private fun answerItem(
             id = message.id,
             state = AnswerState.FAILED,
             text = request.partialText,
+            finalAnswer = request.partialAnswer,
             failureMessage = request.failureMessage.ifBlank { "这一轮没有完成" },
             retryRequestId = request.requestId.takeIf {
                 isLast && FailureKind.fromName(request.failureKind)?.isRetryable != false
@@ -158,13 +159,15 @@ private fun answerItem(
             id = message.id,
             state = AnswerState.STOPPED,
             text = request.partialText,
+            finalAnswer = request.partialAnswer,
             regenerateRequestId = regenerateId,
         )
         // 库里在途但管理器没在跑：上个进程遗留，启动扫描马上会把它收成中断。
         RequestStatus.PREPARING, RequestStatus.RUNNING -> SolveItem.Answer(
             id = message.id,
-            state = if (request.partialText.isEmpty()) AnswerState.PREPARING else AnswerState.STREAMING,
+            state = if (request.partialText.isEmpty() && request.partialAnswer.isEmpty()) AnswerState.PREPARING else AnswerState.STREAMING,
             text = request.partialText,
+            finalAnswer = request.partialAnswer,
         )
     }
 }

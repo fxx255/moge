@@ -4,7 +4,9 @@ internal enum class ThemeStyle(val preference: String) {
     DEFAULT("default"),
     PLAIN_PAPER("plain-paper"),
     FRAME("frame"),
-    KEYIN("keyin");
+    KEYIN("keyin"),
+    VERMILION("vermilion"),
+    INDIGO("indigo");
 
     companion object {
         fun fromPreference(value: String?) = entries.firstOrNull { it.preference == value } ?: DEFAULT

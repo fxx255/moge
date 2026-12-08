@@ -141,8 +141,9 @@ class RequestRepository @Inject constructor(
         attemptId: String,
         partialText: String,
         status: RequestStatus = RequestStatus.RUNNING,
+        partialAnswer: String? = null,
     ): Boolean = withContext(io) {
-        dao.updatePartial(requestId, attemptId, partialText, status.name, Instant.now()) > 0
+        dao.updatePartial(requestId, attemptId, partialText, status.name, Instant.now(), partialAnswer) > 0
     }
 
     /**
@@ -195,13 +196,19 @@ class RequestRepository @Inject constructor(
         partialText: String,
         kind: FailureKind,
         message: String?,
+        partialAnswer: String? = null,
     ): Boolean = withContext(io) {
-        dao.interruptRequest(requestId, attemptId, partialText, kind.name, message.orEmpty(), Instant.now())
+        dao.interruptRequest(requestId, attemptId, partialText, kind.name, message.orEmpty(), Instant.now(), partialAnswer)
     }
 
     /** 取消：保留本机部分正文与终态，同样不写进会话消息。 */
-    suspend fun cancel(requestId: String, attemptId: String, partialText: String): Boolean = withContext(io) {
-        dao.cancelRequest(requestId, attemptId, partialText, Instant.now())
+    suspend fun cancel(
+        requestId: String,
+        attemptId: String,
+        partialText: String,
+        partialAnswer: String? = null,
+    ): Boolean = withContext(io) {
+        dao.cancelRequest(requestId, attemptId, partialText, Instant.now(), partialAnswer)
     }
 
     /**
@@ -219,12 +226,15 @@ class RequestRepository @Inject constructor(
     ): RequestEntity? = withContext(io) {
         val existing = dao.getRequest(requestId) ?: return@withContext null
         if (expectedAttemptId != null && existing.attemptId != expectedAttemptId) return@withContext null
+        val snapshotJson = refreshedSnapshotJson ?: existing.snapshotJson
+        val continues = !SnapshotCodec.decode(snapshotJson)?.continuationText.isNullOrBlank()
         val updated = dao.beginRetryIfInterrupted(
             requestId = requestId,
             expectedAttemptId = existing.attemptId,
             newAttemptId = newAttemptId,
-            snapshotJson = refreshedSnapshotJson ?: existing.snapshotJson,
+            snapshotJson = snapshotJson,
             attachmentPaths = refreshedAttachments?.let { encodeList(it) } ?: existing.attachmentPaths,
+            partialAnswer = existing.partialAnswer.takeIf { continues }.orEmpty(),
             updatedAt = Instant.now(),
         )
         if (updated == 0) return@withContext null

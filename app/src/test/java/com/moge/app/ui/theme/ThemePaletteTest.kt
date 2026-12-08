@@ -54,7 +54,7 @@ class ThemePaletteTest {
             val description = "$style dark=$dark enhanced=$enhanced"
             val textRatio = if (enhanced) 7.0 else 4.5
             val selected = if (palette.editorial != null) colors.surfaceVariant else colors.primaryContainer
-            assertEquals(dark, palette.paper.isChalk)
+            assertEquals(style.recordingThemeDark ?: dark, palette.paper.isChalk)
             val textPairs = mapOf(
                 "body" to (colors.onBackground to colors.background),
                 "secondary text" to (colors.onSurfaceVariant to colors.surfaceContainerHighest),

@@ -16,11 +16,31 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import ru.noties.jlatexmath.JLatexMathDrawable
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ErrorVectorMathRenderTest {
+    @Test fun savedErrorVectorSetRendersAndCopiesWithEAsTheLeftOperand() {
+        val context = RuntimeEnvironment.getApplication()
+        LatexEngine.init(context)
+        val formula = """e \in \left\{\begin{array}{c}0001011,\\1001011,0101011,0011011,0000011,\\0001111,0001001,0001010\end{array}\right\}"""
+        val saved = "可能的错误图样为\n\n\$\$\\n$formula\n\$\$"
+        val view = createMarkdownTextView(context, Color.WHITE, Color.YELLOW, fontSizePx = 26f)
+        try {
+            renderMarkdown(view, saved, 800, Color.WHITE, Color.YELLOW)
+            val text = view.text as Spanned
+            val span = text.getSpans(0, text.length, BaselineLatexSpan::class.java).single()
+            assertEquals(formula, span.drawable.destination.trim())
+            assertEquals(formula, selectedMarkdownText(text, text.getSpanStart(span), text.getSpanEnd(span)))
+            val drawable = JLatexMathDrawable.builder(span.drawable.destination).textSize(26f).build()
+            assertTrue(drawable.intrinsicWidth > 0 && drawable.intrinsicHeight > 0)
+        } finally {
+            AsyncDrawableScheduler.unschedule(view)
+        }
+    }
+
     @Test fun errorVectorRendersAndCopiesAsEInCompletedStreamedAndSavedAnswers() {
         LatexEngine.init(RuntimeEnvironment.getApplication())
         val body = """所以最可能错误图样为

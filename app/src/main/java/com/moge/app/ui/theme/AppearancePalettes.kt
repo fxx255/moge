@@ -43,6 +43,7 @@ internal fun appearancePalette(style: ThemeStyle, dark: Boolean, enhanced: Boole
         }
         ThemeStyle.FRAME -> framePalette(dark, enhanced)
         ThemeStyle.KEYIN -> keyinPalette(dark, enhanced)
+        ThemeStyle.VERMILION, ThemeStyle.INDIGO -> recordingPalette(style, enhanced)
     }
 
 internal data class Tones(

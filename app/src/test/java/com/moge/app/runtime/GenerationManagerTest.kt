@@ -17,13 +17,18 @@ import com.moge.app.data.db.RequestRepository
 import com.moge.app.domain.FailureKind
 import com.moge.app.data.llm.ChatMessage
 import com.moge.app.domain.RequestStatus
+import com.moge.app.ui.solve.AnswerState
+import com.moge.app.ui.solve.SolveItem
+import com.moge.app.ui.solve.storedSolveItems
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -452,6 +457,54 @@ class GenerationManagerTest {
         assertEquals("部分正文必须留在请求记录里", "生成到一半", stored.partialText)
         // 部分正文**不写进会话消息**：那条消息会进跨端同步/备份，半成品不该被同步出去。
         assertEquals("", db.requestDao().getMessage("a1")!!.content)
+    }
+
+    @Test
+    fun `network interruption retains the opening answer and partial explanation`() = runBlocking {
+        val requestId = seed()
+        val opening = "第一问的答案是 42。"
+        val explanation = "由条件可得以下推导。"
+        coEvery {
+            modelClient.chatStreaming(any(), any(), any(), any(), any(), any(), any(), any<suspend (StreamEvent) -> Unit>())
+        } coAnswers {
+            val onEvent = arg<suspend (StreamEvent) -> Unit>(7)
+            onEvent(StreamEvent.AnswerDelta("""{"answer":"$opening","reply":"$explanation"""))
+            throw ModelException(ModelException.Kind.NETWORK, "连接断开")
+        }
+        manager.start(request(requestId = requestId), requestId)
+        assertEquals(RequestStatus.INTERRUPTED.name, awaitTerminal(requestId))
+        val message = db.requestDao().getMessage("a1")!!
+        val saved = storedSolveItems(listOf(message), listOf(repository.get(requestId)!!)).single() as SolveItem.Answer
+        assertEquals(AnswerState.FAILED, saved.state)
+        assertEquals(opening, saved.finalAnswer)
+        assertEquals(explanation, saved.text)
+        assertEquals("", message.finalAnswer)
+        assertEquals("", message.content)
+    }
+
+    @Test
+    fun `cancelling before the explanation retains the already visible opening answer`() = runBlocking {
+        val requestId = seed()
+        val opening = "先发出的简明结论。"
+        val sent = CompletableDeferred<Unit>()
+        coEvery {
+            modelClient.chatStreaming(any(), any(), any(), any(), any(), any(), any(), any<suspend (StreamEvent) -> Unit>())
+        } coAnswers {
+            arg<suspend (StreamEvent) -> Unit>(7)(StreamEvent.AnswerDelta("""{"answer":"$opening","reply":""""))
+            sent.complete(Unit)
+            awaitCancellation()
+        }
+        manager.start(request(requestId = requestId), requestId)
+        withTimeout(5_000) { sent.await() }
+        assertEquals(opening, repository.get(requestId)!!.partialAnswer)
+        manager.cancel(requestId)
+        assertEquals(RequestStatus.CANCELLED.name, awaitTerminal(requestId))
+        val message = db.requestDao().getMessage("a1")!!
+        val saved = storedSolveItems(listOf(message), listOf(repository.get(requestId)!!)).single() as SolveItem.Answer
+        assertEquals(AnswerState.STOPPED, saved.state)
+        assertEquals(opening, saved.finalAnswer)
+        assertEquals("", saved.text)
+        assertEquals("", message.finalAnswer)
     }
 
     @Test

@@ -29,6 +29,7 @@ import com.moge.app.data.llm.shouldContinueGeneration
 import com.moge.app.data.parse.IncrementalReplyDecoder
 import com.moge.app.data.parse.ParsedReply
 import com.moge.app.data.parse.ReplyFigure
+import com.moge.app.data.parse.findFigureAnchors
 import com.moge.app.data.parse.orderedFigures
 import com.moge.app.domain.FailureKind
 import com.moge.app.domain.RequestStatus
@@ -838,6 +839,7 @@ class GenerationManager @Inject constructor(
                 ownsTask = true,
                 answerMessageId = record.answerMessageId,
                 partialText = SnapshotCodec.decode(record.snapshotJson)?.continuationText.orEmpty(),
+                finalAnswer = record.partialAnswer,
                 startedAtMs = owner.timer.startedAtMs,
             )
             launchTurn(owner, record.conversationId, record.answerMessageId) { owned ->
@@ -970,7 +972,12 @@ class GenerationManager @Inject constructor(
      * 2. 准备段与运行段谁先收谁落账，另一段因 `claimSettlement()` 返回 false
      *    直接跳过，不会落两遍状态、也不会双发事件。
      */
-    private suspend fun settleStoppedOnce(owner: TaskOwner, record: RequestEntity, partialText: String) {
+    private suspend fun settleStoppedOnce(
+        owner: TaskOwner,
+        record: RequestEntity,
+        partialText: String,
+        partialAnswer: String? = null,
+    ) {
         val timedOut = owner.stopReason == StopReason.SERVICE_TIMEOUT
         val kind = if (timedOut) FailureKind.SERVER else FailureKind.CANCELLED
         val message = if (timedOut) {
@@ -984,9 +991,9 @@ class GenerationManager @Inject constructor(
         withContext(NonCancellable) {
             runCatching {
                 if (timedOut) {
-                    requestRepository.interrupt(record.requestId, record.attemptId, partialText, kind, message)
+                    requestRepository.interrupt(record.requestId, record.attemptId, partialText, kind, message, partialAnswer)
                 } else {
-                    requestRepository.cancel(record.requestId, record.attemptId, partialText)
+                    requestRepository.cancel(record.requestId, record.attemptId, partialText, partialAnswer)
                 }
             }
             updateActive(owner) {
@@ -1010,11 +1017,12 @@ class GenerationManager @Inject constructor(
         message: String,
         kind: FailureKind,
         partialText: String,
+        partialAnswer: String? = null,
     ) {
         if (!owner.claimSettlement()) return
         withContext(NonCancellable) {
             runCatching {
-                requestRepository.interrupt(record.requestId, record.attemptId, partialText, kind, message)
+                requestRepository.interrupt(record.requestId, record.attemptId, partialText, kind, message, partialAnswer)
             }
             updateActive(owner) { it.copy(phase = RequestStatus.INTERRUPTED, partialText = partialText) }
             emitFailed(owner, record, kind, message, partialText)
@@ -1178,6 +1186,8 @@ class GenerationManager @Inject constructor(
         val timer = owner.timer
         // 每个 HTTP 轮次一个解码器：续写/恢复是不同的请求体，正文要分别累积再合并。
         var partial = request.continuationText
+        val retainedAnswer = record?.partialAnswer?.takeIf { partial.isNotBlank() }.orEmpty()
+        var finalAnswer = retainedAnswer
         var extraRequests = 0
         var confirmedText = request.continuationText
         val response = ConversationResponse(request.policy?.conversationMode ?: ConversationMode.SOLVE)
@@ -1239,14 +1249,15 @@ class GenerationManager @Inject constructor(
             var lastResult: ParsedReply? = null
             // 标题与学科取**首个**给出的轮次：续写轮的模型只看到尾部，判断不如首轮可靠。
             var conversationTitle: String? = null
-            var finalAnswer = ""
             var shouldStop = false
             // 图表跨轮累积：只用最后一轮的 plots 会丢掉前面轮次已产出的图，
             // 表现为正文写着「见下图」而图整个消失。
             // Interrupted figure specs are not persisted; reserve their slots so fresh figures
             // cannot silently replace an earlier figure referenced by the saved prefix.
-            val prefixFigureCount = if (response.mode == ConversationMode.CHAT) 0 else com.moge.app.data.parse.findFigureAnchors(request.continuationText)
-                .mapNotNull { it.number }.maxOrNull()?.coerceIn(0, 512) ?: 0
+            val prefixFigureCount = if (response.mode == ConversationMode.CHAT) 0 else {
+                (findFigureAnchors(retainedAnswer) + findFigureAnchors(request.continuationText))
+                    .mapNotNull { it.number }.maxOrNull()?.coerceIn(0, 512) ?: 0
+            }
             val accumulatedFigures = MutableList<ReplyFigure>(prefixFigureCount) { ReplyFigure.Missing }
 
             while (!shouldStop) {
@@ -1304,8 +1315,11 @@ class GenerationManager @Inject constructor(
                         is StreamEvent.AnswerDelta -> {
                             timer.markAnswerByte()
                             if (response.mode == ConversationMode.SOLVE) answerDecoder.append(event.text)
-                            if (firstRound && answerDecoder.valueComplete && answerDecoder.text.isNotBlank()) {
-                                finalAnswer = answerDecoder.text.trim()
+                            val opening = if (firstRound && finalAnswer.isEmpty() && answerDecoder.valueComplete) {
+                                answerDecoder.text.trim()
+                            } else ""
+                            if (opening.isNotEmpty()) {
+                                finalAnswer = opening
                                 updateActive(owner) { it.copy(finalAnswer = finalAnswer) }
                             }
                             // 只推**解码出的可见正文**：外层 JSON、plan_actions、
@@ -1334,21 +1348,25 @@ class GenerationManager @Inject constructor(
                                         accumulated = partial,
                                     ),
                                 )
-                                // 节流落盘：避免每 token 写库；终态与阶段变化另即时写。
-                                val now = monotonicClock.nanoTime() / 1_000_000
-                                if (now - lastFlushAt >= partialFlushIntervalMs) {
-                                    lastFlushAt = now
-                                    requestRepository.savePartial(requestId, request.attemptId, partial)
-                                }
+                            }
+                            // 简明答案可能先于讲解独立到达，需要立即保存一次。
+                            val now = monotonicClock.nanoTime() / 1_000_000
+                            if (opening.isNotEmpty() || (delta.isNotEmpty() && now - lastFlushAt >= partialFlushIntervalMs)) {
+                                lastFlushAt = now
+                                requestRepository.savePartial(requestId, request.attemptId, partial, partialAnswer = finalAnswer)
                             }
                         }
                         StreamEvent.AnswerReset -> {
                             decoder.reset()
                             answerDecoder.reset()
-                            if (firstRound) finalAnswer = ""
+                            val clearedOpening = firstRound && finalAnswer != retainedAnswer
+                            if (clearedOpening) finalAnswer = retainedAnswer
                             roundText.setLength(0)
                             partial = confirmedText
                             updateActive(owner) { it.copy(partialText = partial, answerStarted = false, finalAnswer = finalAnswer) }
+                            if (clearedOpening) {
+                                requestRepository.savePartial(requestId, request.attemptId, partial, partialAnswer = finalAnswer)
+                            }
                         }
                     }
                 }
@@ -1379,7 +1397,7 @@ class GenerationManager @Inject constructor(
                 // **保留全部合并正文**：续写必须在前文基础上追加，
                 // 绝不能只留最后一轮（那会把用户已经看到的长正文整段抹掉）。
                 if (conversationTitle == null) conversationTitle = reply.conversationTitle
-                if (firstRound) {
+                if (firstRound && retainedAnswer.isEmpty()) {
                     finalAnswer = offsetFigureAnchors(
                         localizeFigureAnchors(reply.finalAnswer, reply.orderedFigures().size), accumulatedFigures.size)
                 }
@@ -1531,7 +1549,7 @@ class GenerationManager @Inject constructor(
                 )
             }
             // 只收尾一次：准备段/运行段谁先到谁落账，另一段自动跳过。
-            settleStoppedOnce(owner, record ?: fallbackRecord(requestId, request, conversationId, answerMessageId), partial)
+            settleStoppedOnce(owner, record ?: fallbackRecord(requestId, request, conversationId, answerMessageId), partial, finalAnswer)
             // **必须继续传播**：吞掉 CancellationException 会让上层协程以为
             // 任务正常结束，取消语义就此丢失。
             throw cancelledError
@@ -1561,7 +1579,8 @@ class GenerationManager @Inject constructor(
                     outcome = kind.name,
                 ),
             )
-            settleFailureOnce(owner, record ?: fallbackRecord(requestId, request, conversationId, answerMessageId), message, kind, partial)
+            settleFailureOnce(owner, record ?: fallbackRecord(requestId, request, conversationId, answerMessageId),
+                message, kind, partial, finalAnswer)
         } finally {
             // 所有出口都释放保护令牌，绝不永久驻留。
             //

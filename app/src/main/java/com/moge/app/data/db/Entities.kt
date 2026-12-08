@@ -198,6 +198,9 @@ data class RequestEntity(
     /** 当前轮部分正文，按节流策略落盘；失败时保留为「中断内容」。 */
     @ColumnInfo(name = "partial_text")
     val partialText: String = "",
+    /** 已经显示的简明答案，与可续写的部分讲解分开。 */
+    @ColumnInfo(name = "partial_answer", defaultValue = "''")
+    val partialAnswer: String = "",
     /** 已解析出的图槽位（JSON 数组，缺图位置保留 null 占位）。 */
     @ColumnInfo(name = "figure_slots", defaultValue = "")
     val figureSlots: String = "",

@@ -27,12 +27,15 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.createGraph
+import com.moge.app.data.prefs.ThemePreferences
+import com.moge.app.data.prefs.ThemeStyle
 import com.moge.app.domain.ConversationMode
 import com.moge.app.ui.components.PageSwipeSurface
 import com.moge.app.ui.components.PaperNavigationLayers
 import com.moge.app.ui.components.completePageSwipe
 import com.moge.app.ui.solve.*
 import com.moge.app.ui.theme.LocalPaperMotionEnabled
+import com.moge.app.ui.theme.LocalThemePreferences
 import com.moge.app.ui.theme.MogeTheme
 import org.junit.Assert.*
 import org.junit.Rule
@@ -60,8 +63,12 @@ class InteractivePaperNavigationTest {
         override fun <T : ViewModel> create(modelClass: Class<T>): T = Draft() as T
     }
 
-    private fun render(motion: Boolean = true) {
-        compose.setContent { MogeTheme {
+    private fun render(
+        motion: Boolean = true,
+        style: ThemeStyle = ThemeStyle.DEFAULT,
+        readingBackground: (String) -> Color = { if (it == "old") Color.Red else Color.Blue },
+    ) {
+        compose.setContent { CompositionLocalProvider(LocalThemePreferences provides ThemePreferences(style = style)) { MogeTheme {
             CompositionLocalProvider(LocalPaperMotionEnabled provides motion) {
                 nav = rememberNavController()
                 view = LocalView.current
@@ -86,7 +93,7 @@ class InteractivePaperNavigationTest {
                                 ConversationScaffold(name, null, {}, pageMotion = page,
                                     newConversationMode = ConversationMode.SOLVE.takeIf { name == "new" },
                                     footer = { Text(draft.text, Modifier.testTag("draft-$name")) }) {
-                                    Box(Modifier.fillMaxSize().background(if (name == "old") Color.Red else Color.Blue)
+                                    Box(Modifier.fillMaxSize().background(readingBackground(name))
                                         .testTag("reading-$name")) { Text(name) }
                                 }
                             }
@@ -94,7 +101,7 @@ class InteractivePaperNavigationTest {
                     }
                 }
             }
-        } }
+        } } }
         compose.waitForIdle()
     }
 
@@ -104,6 +111,66 @@ class InteractivePaperNavigationTest {
             moveBy(Offset(width * .5f * direction, 0f), delayMillis = 350)
         }
         compose.waitForIdle()
+    }
+
+    @Test fun `vermilion keeps a flat header on drag cancellation and in both landing directions`() =
+        checkFlatHeaderDuringSwipe(ThemeStyle.VERMILION)
+
+    @Test fun `indigo keeps a flat header on drag cancellation and in both landing directions`() =
+        checkFlatHeaderDuringSwipe(ThemeStyle.INDIGO)
+
+    private fun checkFlatHeaderDuringSwipe(style: ThemeStyle) {
+        render(style = style, readingBackground = { Color.Transparent })
+        startHalfDrag("old", 1)
+        compose.onRoot().performTouchInput { advanceEventTime(150); up() }
+        compose.waitForIdle()
+        assertEquals("new", nav.currentDestination?.route)
+        val bottom = compose.onNodeWithTag("paper-strip-header").fetchSemanticsNode().boundsInRoot.bottom.toInt()
+
+        fun assertFlatEdges(stage: String) {
+            compose.runOnIdle {
+                val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+                try {
+                    view.draw(Canvas(bitmap))
+                    val canvas = bitmap.getPixel(4, view.height / 2)
+                    // Theme decorations may slide across an edge inside the header.
+                    for (x in listOf(4, view.width - 5)) {
+                        for (y in bottom..bottom + 22) {
+                            assertEquals("$stage drew a paper edge or shadow at ($x, $y)", canvas, bitmap.getPixel(x, y))
+                        }
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+        }
+
+        fun releaseAndCheck(stage: String, expectedPage: String, release: TouchInjectionScope.() -> Unit) {
+            compose.mainClock.autoAdvance = false
+            try {
+                compose.onRoot().performTouchInput(release)
+                repeat(20) { frame ->
+                    compose.mainClock.advanceTimeBy(32)
+                    assertFlatEdges("$stage, frame $frame")
+                }
+            } finally {
+                compose.mainClock.autoAdvance = true
+            }
+            compose.waitForIdle()
+            compose.runOnIdle { assertEquals(expectedPage, nav.currentDestination?.route) }
+            assertFlatEdges("$stage, settled")
+        }
+
+        assertFlatEdges("new page at rest")
+        startHalfDrag("new", -1)
+        assertFlatEdges("new to saved, held")
+        releaseAndCheck("cancelled", "new") { moveBy(Offset(width * .45f, 0f), 350); up() }
+
+        startHalfDrag("new", -1)
+        releaseAndCheck("new to saved", "old") { advanceEventTime(150); up() }
+        startHalfDrag("old", 1)
+        assertFlatEdges("saved to new, held")
+        releaseAndCheck("saved to new", "new") { advanceEventTime(150); up() }
     }
 
     @Test fun `held half drag shows both pages and titles without moving paper or replacing source draft`() {

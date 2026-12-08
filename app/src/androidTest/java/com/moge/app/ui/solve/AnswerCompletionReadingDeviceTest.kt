@@ -141,6 +141,36 @@ class AnswerCompletionReadingDeviceTest {
         finish(state = AnswerState.FAILED)
     }
 
+    @Test fun stoppedLongAnswerCanScrollBackToItsOpening() {
+        val opening = "回答开头保留的结论。"
+        answer.value = answer.value.copy(finalAnswer = opening)
+        render()
+        finish(state = AnswerState.STOPPED, summary = opening)
+        val list = compose.onNodeWithTag("conversation-list")
+        repeat(5) { list.performTouchInput { swipeDown(durationMillis = 450) } }
+        compose.onNodeWithText("原题").assertIsDisplayed()
+        compose.runOnIdle {
+            val prose = native().single { "正文第00段" in it.text }
+            assertTrue("the opening must precede the first paragraph", prose.text.startsWith(opening))
+            val visible = android.graphics.Rect()
+            assertTrue(prose.getLocalVisibleRect(visible))
+            assertTrue("the opening line must be in the viewport", visible.top <= prose.totalPaddingTop)
+        }
+    }
+
+    @Test fun stoppedFoldedAnswerExposesReceivedExplanation() {
+        val opening = "要保留的简明答案。"
+        answer.value = answer.value.copy(finalAnswer = opening, text = "已经收到一段讲解。", reasoning = "")
+        render(answerFirst = true)
+        compose.onNodeWithText("展开解答").assertIsDisplayed()
+        compose.runOnIdle { answer.value = answer.value.copy(state = AnswerState.STOPPED) }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            val prose = native().single { "已经收到一段讲解。" in it.text }
+            assertTrue(prose.text.startsWith(opening))
+        }
+    }
+
     @Test fun summaryRefreshKeepsExplanationExpanded() {
         answer.value = answer.value.copy(finalAnswer = "初步结论。", reasoning = "")
         render(answerFirst = true)

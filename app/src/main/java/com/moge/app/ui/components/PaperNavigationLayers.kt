@@ -41,7 +41,7 @@ internal class PaperControl(val layer: GraphicsLayer, val zIndex: Float,
 }
 
 internal class NavigationPaperHeader(val active: () -> Boolean, val preview: () -> Boolean,
-    val targetTilt: Float, val underlay: Boolean, val zIndex: Float) {
+    val targetTilt: Float, val underlay: Boolean, val zIndex: Float, val flatFace: () -> Boolean) {
     var position by mutableStateOf(Offset.Zero)
     var size by mutableStateOf(Size.Zero)
 }
@@ -105,12 +105,13 @@ internal val LocalPaperNavigationScope = staticCompositionLocalOf<PaperNavigatio
 
 @Composable
 internal fun navigationPaperHeader(targetTilt: Float, showUnderlay: Boolean, zIndex: Float,
-    headerActive: Boolean): NavigationPaperHeader? {
+    headerActive: Boolean, flatFace: Boolean): NavigationPaperHeader? {
     val scope = LocalPaperNavigationScope.current ?: return null
     val active = rememberUpdatedState(headerActive)
+    val flat = rememberUpdatedState(flatFace)
     val preview = rememberUpdatedState(LocalPaperPageMotion.current.swipeTarget)
     val header = remember(scope, zIndex, targetTilt, showUnderlay) {
-        NavigationPaperHeader({ active.value }, { preview.value }, targetTilt, showUnderlay, zIndex)
+        NavigationPaperHeader({ active.value }, { preview.value }, targetTilt, showUnderlay, zIndex) { flat.value }
     }
     DisposableEffect(scope, header) {
         scope.headers[header] = Unit
@@ -155,7 +156,7 @@ internal fun PaperNavigationLayers(content: @Composable () -> Unit) {
                 val header = scope.measuredHeader
                 val (tilt, underlayAlpha) = scope.effectivePose()
                 val progress = ((tilt + 2f) / 4f).coerceIn(0f, 1f)
-                if (header != null && editorial == null && frame == null && keyin == null) {
+                if (header != null && !header.flatFace() && editorial == null && frame == null && keyin == null) {
                     val offset = header.position - scope.origin
                     translate(offset.x, offset.y) {
                         drawPaperUnderlay(header.size, tilt, paper.headerUnderlay, line, underlayAlpha)
@@ -168,7 +169,7 @@ internal fun PaperNavigationLayers(content: @Composable () -> Unit) {
                     val position = Offset(offset.x, offset.y - paperHeaderLift(progress))
                     translate(position.x, position.y) {
                         when {
-                            frame != null || keyin != null -> drawRect(background, size = header.size)
+                            frame != null || keyin != null || header.flatFace() -> drawRect(background, size = header.size)
                             editorial != null -> drawEditorialHeader(header.size, background, editorial, requireNotNull(backdrop), position)
                             else -> drawPaperFront(header.size, progress, paper.headerPaper, line, shadow)
                         }

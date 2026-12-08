@@ -97,7 +97,8 @@ interface RequestDao {
      *   COMPLETED 的记录改回 RUNNING，界面于是永远停在「生成中」。
      */
     @Query(
-        "UPDATE request SET partial_text = :partialText, status = :status, updated_at = :updatedAt " +
+        "UPDATE request SET partial_text = :partialText, partial_answer = COALESCE(:partialAnswer, partial_answer), " +
+            "status = :status, updated_at = :updatedAt " +
             "WHERE request_id = :requestId AND attempt_id = :attemptId " +
             "AND status IN ('PREPARING','RUNNING')",
     )
@@ -107,6 +108,7 @@ interface RequestDao {
         partialText: String,
         status: String,
         updatedAt: Instant,
+        partialAnswer: String? = null,
     ): Int
 
     /**
@@ -116,7 +118,7 @@ interface RequestDao {
      * 而普通增量写入必须被终态挡住。
      */
     @Query(
-        "UPDATE request SET partial_text = :partialText, status = 'COMPLETED', " +
+        "UPDATE request SET partial_text = :partialText, partial_answer = '', status = 'COMPLETED', " +
             "updated_at = :updatedAt WHERE request_id = :requestId AND attempt_id = :attemptId " +
             "AND status IN ('PREPARING','RUNNING')",
     )
@@ -129,7 +131,8 @@ interface RequestDao {
 
     /** 终态迁移：`RUNNING/PREPARING → INTERRUPTED`。 */
     @Query(
-        "UPDATE request SET partial_text = :partialText, status = 'INTERRUPTED', " +
+        "UPDATE request SET partial_text = :partialText, partial_answer = COALESCE(:partialAnswer, partial_answer), " +
+            "status = 'INTERRUPTED', " +
             "updated_at = :updatedAt WHERE request_id = :requestId AND attempt_id = :attemptId " +
             "AND status IN ('PREPARING','RUNNING')",
     )
@@ -137,12 +140,14 @@ interface RequestDao {
         requestId: String,
         attemptId: String,
         partialText: String,
+        partialAnswer: String?,
         updatedAt: Instant,
     ): Int
 
     /** 终态迁移：`RUNNING/PREPARING → CANCELLED`。 */
     @Query(
-        "UPDATE request SET partial_text = :partialText, status = 'CANCELLED', " +
+        "UPDATE request SET partial_text = :partialText, partial_answer = COALESCE(:partialAnswer, partial_answer), " +
+            "status = 'CANCELLED', " +
             "updated_at = :updatedAt WHERE request_id = :requestId AND attempt_id = :attemptId " +
             "AND status IN ('PREPARING','RUNNING')",
     )
@@ -150,6 +155,7 @@ interface RequestDao {
         requestId: String,
         attemptId: String,
         partialText: String,
+        partialAnswer: String?,
         updatedAt: Instant,
     ): Int
 
@@ -161,7 +167,7 @@ interface RequestDao {
      */
     @Query(
         "UPDATE request SET attempt_id = :newAttemptId, status = 'PREPARING', " +
-            "failure_kind = '', failure_message = '', " +
+            "failure_kind = '', failure_message = '', partial_answer = :partialAnswer, " +
             "snapshot_json = :snapshotJson, attachment_paths = :attachmentPaths, updated_at = :updatedAt " +
             "WHERE request_id = :requestId AND attempt_id = :expectedAttemptId AND status = 'INTERRUPTED'",
     )
@@ -171,6 +177,7 @@ interface RequestDao {
         newAttemptId: String,
         snapshotJson: String,
         attachmentPaths: String,
+        partialAnswer: String,
         updatedAt: Instant,
     ): Int
 
@@ -183,7 +190,7 @@ interface RequestDao {
      */
     @Query(
         "UPDATE request SET attempt_id = :newAttemptId, status = 'PREPARING', " +
-            "failure_kind = '', failure_message = '', " +
+            "failure_kind = '', failure_message = '', partial_answer = '', " +
             "snapshot_json = :snapshotJson, updated_at = :updatedAt " +
             "WHERE request_id = :requestId AND attempt_id = :expectedAttemptId " +
             "AND status IN ('COMPLETED','CANCELLED','INTERRUPTED')",
@@ -437,8 +444,9 @@ interface RequestDao {
         kind: String,
         message: String,
         updatedAt: Instant,
+        partialAnswer: String? = null,
     ): Boolean {
-        val updated = markInterrupted(requestId, attemptId, partialText, updatedAt)
+        val updated = markInterrupted(requestId, attemptId, partialText, partialAnswer, updatedAt)
         if (updated == 0) return false
         markFailureRow(requestId, kind, message, updatedAt)
         return true
@@ -451,8 +459,9 @@ interface RequestDao {
         attemptId: String,
         partialText: String,
         updatedAt: Instant,
+        partialAnswer: String? = null,
     ): Boolean {
-        val updated = markCancelled(requestId, attemptId, partialText, updatedAt)
+        val updated = markCancelled(requestId, attemptId, partialText, partialAnswer, updatedAt)
         if (updated == 0) return false
         markFailureRow(requestId, "CANCELLED", "", updatedAt)
         return true

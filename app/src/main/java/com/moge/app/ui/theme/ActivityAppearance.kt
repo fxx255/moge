@@ -50,7 +50,7 @@ internal fun WindowAppearance(
     onSystemBars: (Boolean) -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val dark = usesChalk(settings.appearance, isSystemInDarkTheme())
+    val dark = preferences.style.recordingThemeDark ?: usesChalk(settings.appearance, isSystemInDarkTheme())
     DisposableEffect(dark) {
         onSystemBars(dark)
         onDispose { }

@@ -23,6 +23,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.TextStyle
+import com.moge.app.data.prefs.ThemeStyle
+import com.moge.app.ui.theme.LocalThemePreferences
 import com.moge.app.ui.theme.MogeTheme
 import com.moge.app.ui.theme.PaperHeaderColors
 
@@ -47,6 +49,7 @@ internal fun PaperStripHeader(
     targetProgress: Float = 0f,
     overlayZIndex: Float = 1f,
     active: Boolean? = null,
+    flatFace: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val paper = MogeTheme.paper
@@ -59,12 +62,17 @@ internal fun PaperStripHeader(
     val navigation = LocalPaperNavigationScope.current
     val page = LocalPaperPageMotion.current
     val headerActive = active ?: page.active
+    // The shared face hands off to the destination at settle, so both pages need the same finish.
+    val useFlatFace = when (LocalThemePreferences.current.style) {
+        ThemeStyle.VERMILION, ThemeStyle.INDIGO -> true
+        else -> flatFace
+    }
     val placement = navigationPaperHeader(underlayTilt * (2f * targetProgress - 1f), showUnderlay,
-        overlayZIndex, headerActive)
+        overlayZIndex, headerActive, useFlatFace)
     val poseProgress = { navigation?.effectivePose()?.first?.let { ((it + 2f) / 4f).coerceIn(0f, 1f) }
         ?: progress().coerceIn(0f, 1f) }
     Box(modifier.testTag("paper-strip-header").padding(top = PaperHeaderTopGap)) {
-        if (navigation == null && showUnderlay && frame == null && keyin == null) Box(Modifier.matchParentSize().drawBehind {
+        if (navigation == null && showUnderlay && frame == null && keyin == null && !useFlatFace) Box(Modifier.matchParentSize().drawBehind {
             if (editorial == null) drawPaperUnderlay(size, underlayTilt * (2f * progress().coerceIn(0f, 1f) - 1f),
                 paper.headerUnderlay, line)
         })
@@ -80,7 +88,7 @@ internal fun PaperStripHeader(
                 .graphicsLayer { translationY = -paperHeaderLift(poseProgress()) }
                 .then(if (navigation == null) Modifier.drawBehind {
                     when {
-                        frame != null || keyin != null -> drawRect(background)
+                        frame != null || keyin != null || useFlatFace -> drawRect(background)
                         editorial != null -> drawEditorialHeader(size, background, editorial)
                         else -> drawPaperFront(size, poseProgress(), paper.headerPaper, line, shadow)
                     }

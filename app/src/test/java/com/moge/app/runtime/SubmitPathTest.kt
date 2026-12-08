@@ -517,7 +517,7 @@ class SubmitPathTest {
      * 不能先跑成功再手工 `interrupt`：终态有栅栏，已完成的请求本来就拒绝改写
      * —— 那样测出来的"保留旧 partial"是假象。
      */
-    private suspend fun submitAndInterrupt(userText: String, partial: String): String {
+    private suspend fun submitAndInterrupt(userText: String, partial: String, opening: String = ""): String {
         coEvery { modelClient.isVisionEnabled() } returns false
         val first = AtomicInteger(0)
         coEvery {
@@ -526,7 +526,7 @@ class SubmitPathTest {
             if (first.getAndIncrement() == 0) {
                 capturedMessages += arg<List<ChatMessage>>(0)
                 val onEvent = arg<suspend (StreamEvent) -> Unit>(7)
-                onEvent(StreamEvent.AnswerDelta("""{"reply":"$partial"""))
+                onEvent(StreamEvent.AnswerDelta("""{"answer":"$opening","reply":"$partial"""))
                 throw ModelException(ModelException.Kind.NETWORK, "网络错误")
             }
             // 第二轮（重试）正常回答。
@@ -577,6 +577,25 @@ class SubmitPathTest {
         manager.submitRetry(id, "resume-empty")
         assertEquals(RequestStatus.INTERRUPTED.name, awaitTerminal(id))
         assertEquals(prefix, requestRepository.get(id)!!.partialText)
+    }
+
+    @Test fun `resuming a partial explanation carries the opening through to completion`() = runBlocking {
+        val opening = "答案是 42，见 [[FIGURE:1]]。"
+        val prefix = "第一步已经完成。"
+        val id = submitAndInterrupt("原问题", prefix, opening)
+        val old = requestRepository.get(id)!!
+        val snapshot = manager.captureRetrySnapshot(old).copy(continuationText = prefix)
+        val next = "第二步完成推导，见 [[FIGURE:1]]。"
+        capturedMessages.clear()
+        stubCapturing(next)
+        val retry = requestRepository.beginRetry(id, "resume-opening", com.moge.app.data.llm.SnapshotCodec.encode(snapshot),
+            emptyList(), expectedAttemptId = old.attemptId)!!
+        manager.submitRetry(id, retry.attemptId)
+        assertEquals(RequestStatus.COMPLETED.name, awaitTerminal(id))
+        assertEquals(prefix, capturedMessages.first().let { it[it.lastIndex - 1].content })
+        val message = db.conversationDao().getMessage(old.answerMessageId)!!
+        assertEquals(opening, message.finalAnswer)
+        assertEquals(prefix + "第二步完成推导，见 [[FIGURE:2]]。", message.content)
     }
 
     @Test fun `resume preparation failure retains the prefix without calling the model`() = runBlocking {
