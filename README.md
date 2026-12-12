@@ -6,7 +6,7 @@
 
 An open-source Android AI study assistant with photo questions, conversation history, math rendering and customizable notebooks. Bring your own model endpoint and API key.
 
-当前正式版本为 **0.9.3**（`versionCode = 75`）。可从 [GitHub Releases](https://github.com/fxx255/moge/releases/latest) 下载 arm64 安装包，或查看 [版本说明](docs/releases/0.9.3.md)。
+当前正式版本为 **0.9.4**（`versionCode = 76`）。可从 [GitHub Releases](https://github.com/fxx255/moge/releases/latest) 下载 arm64 安装包，或查看 [版本说明](docs/releases/0.9.4.md)。
 
 ## 功能
 

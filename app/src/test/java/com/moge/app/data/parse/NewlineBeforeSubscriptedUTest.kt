@@ -48,6 +48,14 @@ class NewlineBeforeSubscriptedUTest {
         assertEquals(uncertain, prepareReplyMarkdown(uncertain))
     }
 
+    @Test fun savedAlignedDefinitionRecoversTheSameFormulaAsAFreshReply() {
+        val fresh = "\$\$\n\\begin{aligned}\nu &= (1,2), \\qquad v=(3,4)\n\\end{aligned}\n\$\$\n\n\$\$u\\cdot v=11\$\$"
+        val saved = fresh.replace("\nu &", "\\nu &")
+        val expected = prepareReplyMarkdown(fresh)
+        assertEquals(expected, prepareReplyMarkdown(saved))
+        assertEquals(expected, prepareReplyMarkdown(ReplyParser.parse(buildJsonObject { put("reply", fresh) }.toString()).reply))
+    }
+
     @Test fun vectorProductLookaheadHandlesLooseCommandsUnicodeEscapesAndCommandBoundaries() {
         for ((wire,body) in listOf(
             """$$\nu\cdot v=1$$""" to "\$\$\nu\\cdot v=1\$\$",

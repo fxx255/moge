@@ -30,11 +30,14 @@ internal fun needsFormulaSuffixLookahead(word: String, following: Char, prefix: 
 
 internal enum class FormulaSuffixMatch { MATCH, PARTIAL, NONE }
 
+// Android's ICU requires both literal braces to be escaped, even though the JDK accepts a bare '}'.
+internal const val BEGIN_ALIGNED_PATTERN = """\\begin\{aligned\}"""
 internal const val VECTOR_PRODUCT_COMMAND = """(?:cdot|times)(?![A-Za-z])"""
 private val LATEX_MEMBERSHIP_COMMAND = Regex("""\\(?:in|notin)(?![A-Za-z])""").toPattern()
 private val JSON_MEMBERSHIP_COMMAND = Regex("""\\(?:\\?(?:in|notin)(?![A-Za-z])|u220[89])""").toPattern()
 private val JSON_VECTOR_SUFFIX = Regex("""&[ \t]*=|\\(?:\\?$VECTOR_PRODUCT_COMMAND|u(?:00[bB]7|22[cC]5))""").toPattern()
-private val LEADING_ALIGNED_ENVIRONMENT = Regex("""\\{1,2}begin\{aligned}$""")
+// The JSON wire can have an extra backslash before the decoded TeX command.
+private val LEADING_ALIGNED_ENVIRONMENT = Regex("""(?:\\)?$BEGIN_ALIGNED_PATTERN$""")
 
 /** Include the command boundary so, for example, \infty stays distinct from \in. */
 internal fun matchFormulaSuffix(

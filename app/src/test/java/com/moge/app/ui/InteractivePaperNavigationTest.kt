@@ -67,13 +67,15 @@ class InteractivePaperNavigationTest {
         motion: Boolean = true,
         style: ThemeStyle = ThemeStyle.DEFAULT,
         readingBackground: (String) -> Color = { if (it == "old") Color.Red else Color.Blue },
+        startPage: String = "old",
+        reading: @Composable (String) -> Unit = { Text(it) },
     ) {
         compose.setContent { CompositionLocalProvider(LocalThemePreferences provides ThemePreferences(style = style)) { MogeTheme {
             CompositionLocalProvider(LocalPaperMotionEnabled provides motion) {
                 nav = rememberNavController()
                 view = LocalView.current
                 lifecycle = LocalLifecycleOwner.current.lifecycle as LifecycleRegistry
-                val graph = remember(nav) { nav.createGraph(startDestination = "old") {
+                val graph = remember(nav) { nav.createGraph(startDestination = startPage) {
                     composable("old") { }; composable("new") { }
                 } }
                 PaperNavigationLayers {
@@ -94,7 +96,7 @@ class InteractivePaperNavigationTest {
                                     newConversationMode = ConversationMode.SOLVE.takeIf { name == "new" },
                                     footer = { Text(draft.text, Modifier.testTag("draft-$name")) }) {
                                     Box(Modifier.fillMaxSize().background(readingBackground(name))
-                                        .testTag("reading-$name")) { Text(name) }
+                                        .testTag("reading-$name")) { reading(name) }
                                 }
                             }
                         }
@@ -210,6 +212,26 @@ class InteractivePaperNavigationTest {
         assertFalse(draft.cleared)
         compose.onNodeWithTag("draft-old").assertTextEquals("待发送的草稿")
         compose.onNodeWithTag("reading-new").assertDoesNotExist()
+    }
+
+    @Test fun `left swipe from a fresh page restores the previous question and typeset answer`() {
+        val formula = """\frac{1}{2}"""
+        val previous = SolveUiState(conversationId = "previous", items = listOf(
+            SolveItem.Question("q", "求 \\(1 \\div 2\\)", emptyList(), "", true),
+            SolveItem.Answer("a", AnswerState.COMPLETED, "结果为：\n\n\$\$\n$formula\n\$\$"),
+        ))
+        render(startPage = "new") { name ->
+            if (name == "old") SolveList(previous, {}, {}, { _, _ -> }, {}, {})
+        }
+        startHalfDrag("new", -1)
+        compose.onNodeWithTag("swipe-new").performTouchInput { advanceEventTime(150); up() }
+        compose.runOnIdle {
+            assertEquals("old", nav.currentDestination?.route)
+            val spans = nativeMathViews(view.rootView).flatMap(::nativeMathSpans)
+            assertTrue(spans.any { it.drawable.destination.trim() == "1 \\div 2" })
+            val answer = spans.single { it.drawable.destination.trim() == formula }
+            assertTrue(answer.drawable.result is ru.noties.jlatexmath.JLatexMathDrawable)
+        }
     }
 
     @Test fun `committed drag and cancelled previous-page preview keep real entry owners`() {

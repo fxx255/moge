@@ -102,7 +102,7 @@ private const val VECTOR_ASSIGNMENT = """(?:&[ \t]*)?=[ \t]*(?:\\left[ \t]*)?\("
 private const val PAIRED_ASSIGNMENT = """$VECTOR_ASSIGNMENT[^$]*?(?<![A-Za-z\\])v[ \t]*$VECTOR_ASSIGNMENT"""
 private val LATIN_U_PRODUCT = Regex("""(?<![A-Za-z\\])u[ \t]*$PRODUCT_WITH_V""")
 private val VECTOR_PAIR_DEFINITION = Regex("""(?:\\nu|(?<![A-Za-z\\])u)[ \t]*$PAIRED_ASSIGNMENT""")
-private val LEADING_VECTOR_U = Regex("""\s*(?:\\begin\{aligned}\s*)?(\\nu)(?![A-Za-z])[ \t]*(?:$PAIRED_ASSIGNMENT|$PRODUCT_WITH_V)""")
+private val LEADING_VECTOR_U = Regex("""\s*(?:$BEGIN_ALIGNED_PATTERN\s*)?(\\nu)(?![A-Za-z])[ \t]*(?:$PAIRED_ASSIGNMENT|$PRODUCT_WITH_V)""")
 
 private val CODE_TOKEN = Regex("(?m)^[ \\t]{0,3}(`{3,}|~{3,})[^\\n]*(?:\\n|$)|`+")
 
