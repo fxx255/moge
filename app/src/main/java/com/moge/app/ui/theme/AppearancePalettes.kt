@@ -9,23 +9,7 @@ import com.moge.app.data.prefs.ThemeStyle
 internal data class AppearancePalette(
     val colors: ColorScheme,
     val paper: PaperColors,
-    val editorial: EditorialColors? = null,
-    val frame: FrameColors? = null,
-    val keyin: KeyinColors? = null,
-)
-
-@Immutable
-internal data class EditorialColors(
-    val titleTab: Color,
-    val toolWell: Color,
-    val navigationEdge: Color,
-    val rule: Color,
-    val outline: Color,
-    val accent: Color,
-    val ambientLight: Color,
-    val ambientShade: Color,
-    val insetShade: Color,
-    val enhanced: Boolean,
+    val world: World? = null,
 )
 
 private val DefaultLight = AppearancePalette(PaperColorScheme, PaperExtras)
@@ -37,13 +21,7 @@ internal fun appearancePalette(style: ThemeStyle, dark: Boolean, enhanced: Boole
             dark -> if (enhanced) EnhancedChalk else DefaultDark
             else -> if (enhanced) EnhancedPaper else DefaultLight
         }
-        ThemeStyle.PLAIN_PAPER -> when {
-            dark -> if (enhanced) EnhancedPlainDark else PlainDark
-            else -> if (enhanced) EnhancedPlainLight else PlainLight
-        }
-        ThemeStyle.FRAME -> framePalette(dark, enhanced)
-        ThemeStyle.KEYIN -> keyinPalette(dark, enhanced)
-        ThemeStyle.VERMILION, ThemeStyle.INDIGO -> recordingPalette(style, enhanced)
+        else -> worldPalette(style, dark, enhanced)
     }
 
 internal data class Tones(
@@ -75,23 +53,6 @@ internal data class Tones(
     )
 }
 
-private fun plainPalette(tones: Tones, dark: Boolean, enhanced: Boolean): AppearancePalette {
-    val colors = tones.scheme(dark)
-    val editorial = EditorialColors(
-        titleTab = if (enhanced) colors.surface else if (dark) Color(0xFF2C3748) else Color(0xFFEFE9DE),
-        toolWell = if (enhanced) colors.surfaceVariant else if (dark) Color(0xFF252E3D) else Color(0xFFEDE9E1),
-        navigationEdge = if (enhanced) colors.outline else if (dark) Color(0xFF79869A) else Color(0xFFA89B88),
-        rule = colors.outlineVariant,
-        outline = colors.outline,
-        accent = colors.primary,
-        ambientLight = if (dark) Color(0x45637B9E) else Color(0xC7FFFCEF),
-        ambientShade = if (dark) Color(0x5E000000) else Color(0x175E4932),
-        insetShade = if (dark) Color(0x66000000) else Color(0x26412F1C),
-        enhanced = enhanced,
-    )
-    return AppearancePalette(colors, untexturedPaper(colors, dark), editorial)
-}
-
 internal fun untexturedPaper(colors: ColorScheme, dark: Boolean): PaperColors =
     PaperColors(
         isChalk = dark,
@@ -101,42 +62,6 @@ internal fun untexturedPaper(colors: ColorScheme, dark: Boolean): PaperColors =
         headerPaper = colors.background, headerUnderlay = colors.background,
         onStickyNote = colors.onSurface, scratch = colors.surfaceVariant,
     )
-
-private val PlainLight = plainPalette(Tones(
-    background = 0xFFF7F6F2, surface = 0xFFFFFDFC, variant = 0xFFECEEF1, ink = 0xFF1B2028, muted = 0xFF525C6C,
-    primary = 0xFF2E478E, onPrimary = 0xFFFFFFFF, selected = 0xFFE1E9FF, onSelected = 0xFF162A62,
-    secondary = 0xFF4A5464, onSecondary = 0xFFFFFFFF,
-    error = 0xFF9B2E38, onError = 0xFFFFFFFF, errorSurface = 0xFFF9DFE3, onErrorSurface = 0xFF631822,
-    outline = 0xFF6D7685, rule = 0xFFD8D4CA, low = 0xFFF8F8F6, middle = 0xFFF0F1F3, highest = 0xFFE3E6EB,
-    inverseSurface = 0xFF202631, inverseInk = 0xFFEBEFF8, inversePrimary = 0xFFB6C7FF,
-), dark = false, enhanced = false)
-
-private val PlainDark = plainPalette(Tones(
-    background = 0xFF161A22, surface = 0xFF202631, variant = 0xFF2C3443, ink = 0xFFEBEFF8, muted = 0xFFB8C1D1,
-    primary = 0xFFB6C7FF, onPrimary = 0xFF18264D, selected = 0xFF2D3F70, onSelected = 0xFFEDF2FF,
-    secondary = 0xFFC0CADA, onSecondary = 0xFF1A2436,
-    error = 0xFFFFB5BB, onError = 0xFF3B1018, errorSurface = 0xFF5A2630, onErrorSurface = 0xFFFFE1E4,
-    outline = 0xFF8995AA, rule = 0xFF4E5868, low = 0xFF1C222C, middle = 0xFF242C39, highest = 0xFF343E4E,
-    inverseSurface = 0xFFEBEFF8, inverseInk = 0xFF1B2028, inversePrimary = 0xFF2E478E,
-), dark = true, enhanced = false)
-
-private val EnhancedPlainLight = plainPalette(Tones(
-    background = 0xFFFFFFFF, surface = 0xFFFFFFFF, variant = 0xFFEBEEF4, ink = 0xFF101319, muted = 0xFF28313F,
-    primary = 0xFF183B8C, onPrimary = 0xFFFFFFFF, selected = 0xFFDCE7FF, onSelected = 0xFF102452,
-    secondary = 0xFF273143, onSecondary = 0xFFFFFFFF,
-    error = 0xFF781725, onError = 0xFFFFFFFF, errorSurface = 0xFFF4DADF, onErrorSurface = 0xFF490C16,
-    outline = 0xFF4B5668, rule = 0xFF4B5668, low = 0xFFFFFFFF, middle = 0xFFF3F5FA, highest = 0xFFE1E7F1,
-    inverseSurface = 0xFF11151D, inverseInk = 0xFFFFFFFF, inversePrimary = 0xFFD2DEFF,
-), dark = false, enhanced = true)
-
-private val EnhancedPlainDark = plainPalette(Tones(
-    background = 0xFF0B0D12, surface = 0xFF11151D, variant = 0xFF202633, ink = 0xFFFFFFFF, muted = 0xFFE4ECFB,
-    primary = 0xFFD2DEFF, onPrimary = 0xFF071026, selected = 0xFF23335E, onSelected = 0xFFFFFFFF,
-    secondary = 0xFFE4ECFB, onSecondary = 0xFF0F182B,
-    error = 0xFFFFCDD2, onError = 0xFF2B0710, errorSurface = 0xFF4E1F2A, onErrorSurface = 0xFFFFFFFF,
-    outline = 0xFFA9B7CE, rule = 0xFFA9B7CE, low = 0xFF10141C, middle = 0xFF151C28, highest = 0xFF252F42,
-    inverseSurface = 0xFFFFFFFF, inverseInk = 0xFF101319, inversePrimary = 0xFF183B8C,
-), dark = true, enhanced = true)
 
 private val EnhancedPaper = Tones(
     background = 0xFFFCFAF4, surface = 0xFFFFFDF8, variant = 0xFFF1EDE3, ink = 0xFF16181B, muted = 0xFF30343A,

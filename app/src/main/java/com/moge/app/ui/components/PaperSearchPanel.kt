@@ -1,5 +1,8 @@
 package com.moge.app.ui.components
 
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.RectangleShape
+import com.moge.app.ui.theme.World
 import com.moge.app.R
 import com.moge.app.ui.localization.rememberAppStrings
 
@@ -41,7 +44,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.moge.app.ui.theme.MogeTheme
 import com.moge.app.ui.theme.PaperSearchStyle
-import com.moge.app.ui.theme.KeyinStyle
 import kotlinx.coroutines.launch
 
 internal val PaperSearchPanelCornerRadius = PaperSearchStyle.panelCornerRadius
@@ -61,11 +63,15 @@ internal fun PaperSearchPanel(
     val strings = rememberAppStrings()
     val page = LocalPaperPageMotion.current
     val motion = MogeTheme.motionEnabled
-    val editorial = MogeTheme.editorial
-    val frame = MogeTheme.frame
-    val keyin = MogeTheme.keyin
+    val world = MogeTheme.world
     val colors = MaterialTheme.colorScheme
     val enhanced = MogeTheme.enhancedContrast
+    val fieldShape = when (world) {
+        World.Tide -> CircleShape
+        World.Form -> RectangleShape
+        null -> RoundedCornerShape(PaperSearchStyle.fieldCornerRadius)
+        else -> MaterialTheme.shapes.medium
+    }
     Surface(
         // Keep the top flush with the list viewport: a transparent top margin
         // exposes a thin strip of cards between the page header and this sheet.
@@ -77,18 +83,13 @@ internal fun PaperSearchPanel(
                     translationY = PaperControlVerticalTravel.toPx() * scrollSway()
                 }
             }.testTag("paper-search-panel"),
-        shape = RoundedCornerShape(PaperSearchPanelCornerRadius),
-        color = if (editorial != null) Color.Transparent else MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = if (editorial == null) BorderStroke(PaperSearchStyle.panelBorderWidth,
-            keyin?.seam ?: if (frame != null) colors.outline else colors.outlineVariant) else null,
-        shadowElevation = when {
-            frame != null || editorial != null || enhanced -> 0.dp
-            keyin != null -> KeyinStyle.panelElevation
-            else -> PaperSearchStyle.panelElevation
-        },
+        shape = if (world == null) RoundedCornerShape(PaperSearchPanelCornerRadius) else RectangleShape,
+        color = if (world != null) Color.Transparent else colors.surface,
+        contentColor = colors.onSurface,
+        border = if (world == null) BorderStroke(PaperSearchStyle.panelBorderWidth, colors.outlineVariant) else null,
+        shadowElevation = if (world != null || enhanced) 0.dp else PaperSearchStyle.panelElevation,
     ) {
-        Column(Modifier.padding(7.dp)) {
+        Column(Modifier.padding(if (world == null) 7.dp else 2.dp)) {
             TextField(
                 value = query, onValueChange = onQuery, enabled = enabled, singleLine = true,
                 placeholder = { Text(hint, maxLines = 1, style = MaterialTheme.typography.bodyMedium) },
@@ -99,20 +100,19 @@ internal fun PaperSearchPanel(
                         Icon(Icons.Outlined.Close, strings.text(R.string.ui_clear_search_318ea))
                     }
                 }),
-                shape = RoundedCornerShape(PaperSearchStyle.fieldCornerRadius),
+                shape = fieldShape,
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = MogeTheme.paper.scratch,
                     unfocusedContainerColor = MogeTheme.paper.scratch,
                     disabledContainerColor = MogeTheme.paper.scratch,
-                    focusedIndicatorColor = if (frame != null || keyin != null) colors.primary else Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
+                    focusedIndicatorColor = if (world != null) colors.primary else Color.Transparent,
+                    unfocusedIndicatorColor = if (world == World.Form) colors.onBackground else Color.Transparent,
                     disabledIndicatorColor = Color.Transparent,
                 ),
                 modifier = Modifier.fillMaxWidth().excludePageSwipe().semantics { contentDescription = hint }
                     .then(when {
-                        editorial != null -> Modifier.editorialInset(editorial, PaperSearchStyle.fieldCornerRadius)
-                        frame != null || keyin != null -> Modifier.border(PaperSearchStyle.panelBorderWidth, colors.outline,
-                            RoundedCornerShape(PaperSearchStyle.fieldCornerRadius))
+                        world == World.Port -> Modifier.border(2.dp, colors.outline, fieldShape)
+                        world != null && world != World.Form -> Modifier.border(1.dp, colors.outline, fieldShape)
                         else -> Modifier
                     }),
             )
@@ -139,12 +139,16 @@ internal fun PaperCategoryFilter(selected: Boolean, onClick: () -> Unit, label: 
             scope.launch { visibility.bringIntoView() }
         }, label = { Text(label) }, enabled = enabled,
         modifier = Modifier.heightIn(min = 48.dp).bringIntoViewRequester(visibility),
-        shape = RoundedCornerShape(PaperSearchStyle.filterCornerRadius), border = null,
+        shape = when (MogeTheme.world) {
+            World.Garden, World.Tide -> CircleShape
+            World.Port, World.Form, World.Orbit -> MaterialTheme.shapes.small
+            null -> RoundedCornerShape(PaperSearchStyle.filterCornerRadius)
+        }, border = if (MogeTheme.world == World.Port) BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline) else null,
         colors = FilterChipDefaults.filterChipColors(
             containerColor = Color.Transparent,
             labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            selectedContainerColor = if (MogeTheme.world != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
+            selectedLabelColor = if (MogeTheme.world != null) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
         ),
     )
 }

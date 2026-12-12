@@ -28,7 +28,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawscope.clipRect
 import com.moge.app.ui.theme.MogeTheme
 
@@ -51,20 +50,10 @@ fun PaperScaffold(
     val strings = rememberAppStrings()
     val hasPaperHeader = headerStyle != PaperHeaderStyle.Classic
     val page = LocalPaperPageMotion.current
-    val editorial = MogeTheme.editorial
-    val frame = MogeTheme.frame
-    val keyin = MogeTheme.keyin
-    val background = MaterialTheme.colorScheme.background
-    val titleRule = when {
-        hasPaperHeader -> Modifier
-        frame != null || keyin != null -> Modifier.drawBehind { drawRect(background) }
-        editorial != null -> Modifier.drawBehind { drawEditorialHeader(size, background, editorial) }
-        else -> Modifier
-    }
+    val world = MogeTheme.world
     val headerRow: @Composable () -> Unit = {
         Row(Modifier.fillMaxWidth().headerInputShield()
-            .then(titleRule)
-            .frameHeaderCorners()
+            .worldHeaderRule()
             .then(if (hasPaperHeader) Modifier.heightIn(min = PaperHeaderMinHeight) else Modifier)
             .padding(start = 4.dp, end = 8.dp, top = if (hasPaperHeader) 3.dp else 4.dp,
                 bottom = if (hasPaperHeader) 3.dp else 8.dp),
@@ -72,11 +61,11 @@ fun PaperScaffold(
             if (onBack != null) PaperHeaderIconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.text(R.string.ui_back_11d02))
             } else Box(Modifier.padding(start = 12.dp))
-            FrameHeaderTitleSlot(Modifier.weight(1f)) { HighlightedTitle(title,
-                modifier = Modifier.measureFrameTitle().keyinTitlePlaque(), maxLines = 1,
+            Box(Modifier.weight(1f)) { HighlightedTitle(title,
+                maxLines = 1,
                 style = if (hasPaperHeader) paperHeaderTitleStyle()
                     else MaterialTheme.typography.headlineMedium) }
-            actions()
+            if (world == null) actions() else WorldActions(content = actions)
         }
     }
     val header: @Composable () -> Unit = {
@@ -94,10 +83,10 @@ fun PaperScaffold(
         // 没有 Surface 托底，默认内容色是黑的；黑板主题下要显式换成墨色
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
             PaperHeaderLayout(Modifier.fillMaxSize().safeDrawingPadding(), header = header) { headerHeight ->
-                if (!hasPaperHeader && frame == null && keyin == null) PaperHeaderBackdrop(Modifier.fillMaxWidth()
+                if (!hasPaperHeader && world == null) PaperHeaderBackdrop(Modifier.fillMaxWidth()
                     .height(headerHeight + 40.dp), offsetY = backgroundOffsetY)
                 Column(Modifier.fillMaxSize().then(page.readingModifier).drawWithContent {
-                    if (hasPaperHeader) clipRect(top = PaperHeaderTopGap.toPx().coerceAtMost(size.height)) {
+                    if (hasPaperHeader || world != null) clipRect(top = (if (world == null) PaperHeaderTopGap else headerHeight).toPx().coerceAtMost(size.height)) {
                         this@drawWithContent.drawContent()
                     } else drawContent()
                 }) {

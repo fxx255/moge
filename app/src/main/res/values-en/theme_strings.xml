@@ -1,12 +1,14 @@
 <resources>
     <string name="theme_style">Theme style</string>
     <string name="theme_style_default">Default</string>
-    <string name="theme_style_plain_paper">Plain Paper</string>
-    <string name="theme_style_frame">Frame</string>
-    <string name="theme_style_keyin">Debossed</string>
+    <string name="theme_style_plain_paper">Moss Garden</string>
+    <string name="theme_style_frame">Orbit</string>
+    <string name="theme_style_keyin">Pixel Port</string>
     <string name="theme_mode_light">Light</string>
     <string name="theme_mode_dark">Dark</string>
     <string name="theme_contrast">Contrast</string>
     <string name="theme_contrast_system">Use system contrast</string>
     <string name="theme_contrast_enhanced">Enhanced contrast</string>
+    <string name="world_solve_lines">What would you\nlike to solve?</string>
+    <string name="world_chat_lines">What shall we\ntalk about?</string>
 </resources>

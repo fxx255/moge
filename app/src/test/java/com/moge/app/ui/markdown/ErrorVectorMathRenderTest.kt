@@ -83,4 +83,29 @@ $$"""
         assertEquals(listOf("e=0000010,", "c=y+e=0110010."), spans.map { it.drawable.destination.trim() })
         assertEquals("e=0000010,", selectedMarkdownText(text, text.getSpanStart(spans[0]), text.getSpanEnd(spans[0])))
     }
+
+    @Test fun cauchySchwarzVectorsRenderAndCopyAsLatinU() {
+        val context = RuntimeEnvironment.getApplication()
+        LatexEngine.init(context)
+        val definition = """u=(x_1,\sqrt{a}(x_1+x_2)),\qquad v=(y_1,\sqrt{a}(y_1+y_2))."""
+        val product = """u\cdot v=x_1y_1+a(x_1+x_2)(y_1+y_2)."""
+        val body = "令\n\n\$\$\n$definition\n\$\$\n\n有\n\n\$\$\n$product\n\$\$\n\n因此左边是 \$(u\\cdot v)^2\$。"
+        val raw = buildJsonObject { put("reply", body) }.toString()
+        val decoder = IncrementalReplyDecoder()
+        for (char in raw) decoder.append(char.toString())
+        val view = createMarkdownTextView(context, Color.WHITE, Color.YELLOW, fontSizePx = 26f)
+        try {
+            for (source in listOf(ReplyParser.parse(raw).reply, decoder.finish(), body.replace("\nu", "\\nu"))) {
+                renderMarkdown(view, source, 1200, Color.WHITE, Color.YELLOW)
+                val text = view.text as Spanned
+                val spans = text.getSpans(0, text.length, BaselineLatexSpan::class.java).sortedBy(text::getSpanStart)
+                assertEquals(listOf(definition, product), spans.take(2).map { it.drawable.destination.trim() })
+                for ((span, formula) in spans.zip(listOf(definition, product))) {
+                    assertEquals(formula, selectedMarkdownText(text, text.getSpanStart(span), text.getSpanEnd(span)))
+                }
+            }
+        } finally {
+            AsyncDrawableScheduler.unschedule(view)
+        }
+    }
 }

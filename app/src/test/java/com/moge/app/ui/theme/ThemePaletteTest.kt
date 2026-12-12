@@ -19,28 +19,37 @@ class ThemePaletteTest {
         assertSame(ChalkColorScheme, dark.colors)
         assertSame(PaperExtras, light.paper)
         assertSame(ChalkExtras, dark.paper)
-        assertNull(light.editorial)
-        assertNull(dark.editorial)
-        assertNull(light.keyin)
-        assertNull(dark.keyin)
+        assertNull(light.world)
+        assertNull(dark.world)
+    }
+
+    @Test
+    fun existingKeysSelectFiveDistinctWorldsWithoutForcingDayOrNight() {
+        val styles = ThemeStyle.entries.filterNot { it == ThemeStyle.DEFAULT }
+        val expected = listOf(World.Garden, World.Orbit, World.Port, World.Form, World.Tide)
+        for (dark in listOf(false, true)) for (enhanced in listOf(false, true)) {
+            val palettes = styles.map { appearancePalette(it, dark, enhanced) }
+            assertEquals(expected, palettes.map { it.world })
+            assertEquals(5, palettes.map { it.colors.background }.distinct().size)
+            assertTrue(palettes.all { it.paper.isChalk == dark && it.paper.grid == Color.Transparent })
+        }
     }
 
     @Test
     fun keyinPlaqueAndPressedSelectionRemainLegibleInEveryMode() {
         for (dark in listOf(false, true)) for (enhanced in listOf(false, true)) {
             val appearance = appearancePalette(ThemeStyle.KEYIN, dark, enhanced)
-            val keyin = requireNotNull(appearance.keyin)
             val colors = appearance.colors
             val threshold = if (enhanced) 7.0 else 4.5
-            val pressed = colors.onBackground.copy(alpha = 0.14f).compositeOver(keyin.plaque)
-            for (base in listOf(keyin.plaque, pressed) +
-                (if (enhanced) emptyList() else listOf(keyin.faceLight, keyin.faceShade, keyin.wellLight))) {
+            val pressed = colors.onBackground.copy(alpha = 0.14f).compositeOver(colors.surface)
+            for (base in listOf(colors.surface, pressed) +
+                (if (enhanced) emptyList() else listOf(colors.surfaceVariant, colors.background))) {
                 checkContrast(colors.onBackground, base, threshold, "Keyin title dark=$dark enhanced=$enhanced")
             }
-            val pressedCard = colors.onPrimaryContainer.copy(alpha = 0.12f).compositeOver(keyin.selectedPaper)
+            val pressedCard = colors.onPrimaryContainer.copy(alpha = 0.12f).compositeOver(colors.primaryContainer)
             checkContrast(colors.onSurfaceVariant, pressedCard, threshold, "Keyin pressed card")
             checkContrast(colors.primary, pressedCard, 3.0, "Keyin pressed selection mark")
-            checkContrast(keyin.edge, pressed, 3.0, "Keyin pressed outline")
+            checkContrast(colors.outline, pressed, 3.0, "Keyin pressed outline")
         }
     }
 
@@ -53,8 +62,8 @@ class ThemePaletteTest {
             val colors = palette.colors
             val description = "$style dark=$dark enhanced=$enhanced"
             val textRatio = if (enhanced) 7.0 else 4.5
-            val selected = if (palette.editorial != null) colors.surfaceVariant else colors.primaryContainer
-            assertEquals(style.recordingThemeDark ?: dark, palette.paper.isChalk)
+            val selected = colors.primaryContainer
+            assertEquals(dark, palette.paper.isChalk)
             val textPairs = mapOf(
                 "body" to (colors.onBackground to colors.background),
                 "secondary text" to (colors.onSurfaceVariant to colors.surfaceContainerHighest),
@@ -69,9 +78,10 @@ class ThemePaletteTest {
             )
             for ((name, pair) in textPairs) checkContrast(pair.first, pair.second, textRatio, "$description $name")
             checkContrast(colors.outline, palette.paper.scratch, 3.0, "$description input boundary")
-            if (palette.editorial != null) {
-                checkContrast(colors.onBackground, palette.editorial.titleTab, textRatio, "$description title")
-                checkContrast(colors.onBackground, palette.editorial.toolWell, 3.0, "$description tool icons")
+            if (palette.world != null) {
+                checkContrast(colors.onBackground, colors.surface, textRatio, "$description title")
+                checkContrast(colors.onBackground, colors.surfaceVariant, 3.0, "$description tool icons")
+                checkContrast(colors.secondary, colors.surface, textRatio, "$description label")
                 checkContrast(colors.primary, selected, 3.0, "$description index marker")
             }
         }

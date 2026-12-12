@@ -1,5 +1,7 @@
 package com.moge.app.ui.components
 
+import androidx.compose.ui.text.font.FontWeight
+import com.moge.app.ui.theme.World
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,8 +25,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.TextStyle
-import com.moge.app.data.prefs.ThemeStyle
-import com.moge.app.ui.theme.LocalThemePreferences
 import com.moge.app.ui.theme.MogeTheme
 import com.moge.app.ui.theme.PaperHeaderColors
 
@@ -34,7 +34,16 @@ internal val PaperHeaderTopGap = 5.dp
 
 @Composable
 internal fun paperHeaderTitleStyle(): TextStyle =
-    MaterialTheme.typography.titleLarge.copy(fontSize = 24.sp, lineHeight = 30.sp)
+    with(MaterialTheme.typography.titleLarge) {
+        when (MogeTheme.world) {
+            World.Garden -> copy(fontSize = 24.sp, lineHeight = 31.sp, letterSpacing = 1.sp)
+            World.Orbit -> copy(fontSize = 20.sp, letterSpacing = 1.sp, lineHeight = 29.sp)
+            World.Port -> copy(fontSize = 20.sp, lineHeight = 28.sp)
+            World.Form -> copy(fontSize = 22.sp, lineHeight = 28.sp, letterSpacing = (-.6).sp)
+            World.Tide -> copy(fontSize = 20.sp, fontWeight = FontWeight.Medium, lineHeight = 28.sp)
+            null -> copy(fontSize = 24.sp, lineHeight = 30.sp)
+        }
+    }
 
 /** Settings use one strip; stacked pages expose the lower edge toward their navigation side. */
 enum class PaperHeaderStyle { Classic, Single, StackedLeft, StackedRight }
@@ -53,9 +62,7 @@ internal fun PaperStripHeader(
     content: @Composable () -> Unit,
 ) {
     val paper = MogeTheme.paper
-    val editorial = MogeTheme.editorial
-    val frame = MogeTheme.frame
-    val keyin = MogeTheme.keyin
+    val world = MogeTheme.world
     val background = MaterialTheme.colorScheme.background
     val line = PaperHeaderColors.outline
     val shadow = PaperHeaderColors.shadow
@@ -63,17 +70,14 @@ internal fun PaperStripHeader(
     val page = LocalPaperPageMotion.current
     val headerActive = active ?: page.active
     // The shared face hands off to the destination at settle, so both pages need the same finish.
-    val useFlatFace = when (LocalThemePreferences.current.style) {
-        ThemeStyle.VERMILION, ThemeStyle.INDIGO -> true
-        else -> flatFace
-    }
+    val useFlatFace = world != null || flatFace
     val placement = navigationPaperHeader(underlayTilt * (2f * targetProgress - 1f), showUnderlay,
         overlayZIndex, headerActive, useFlatFace)
     val poseProgress = { navigation?.effectivePose()?.first?.let { ((it + 2f) / 4f).coerceIn(0f, 1f) }
         ?: progress().coerceIn(0f, 1f) }
     Box(modifier.testTag("paper-strip-header").padding(top = PaperHeaderTopGap)) {
-        if (navigation == null && showUnderlay && frame == null && keyin == null && !useFlatFace) Box(Modifier.matchParentSize().drawBehind {
-            if (editorial == null) drawPaperUnderlay(size, underlayTilt * (2f * progress().coerceIn(0f, 1f) - 1f),
+        if (navigation == null && showUnderlay && !useFlatFace) Box(Modifier.matchParentSize().drawBehind {
+            drawPaperUnderlay(size, underlayTilt * (2f * progress().coerceIn(0f, 1f) - 1f),
                 paper.headerUnderlay, line)
         })
         Box(Modifier.fillMaxWidth().onGloballyPositioned {
@@ -85,11 +89,11 @@ internal fun PaperStripHeader(
                 .aboveMovingPages(true, overlayZIndex, headerInk = true, offsetX = page.headerOffsetX) {
                     if (!headerActive && page.active) 0f else page.headerAlpha()
                 }
-                .graphicsLayer { translationY = -paperHeaderLift(poseProgress()) }
+                .graphicsLayer { if (world == null) translationY = -paperHeaderLift(poseProgress()) }
                 .then(if (navigation == null) Modifier.drawBehind {
                     when {
-                        frame != null || keyin != null || useFlatFace -> drawRect(background)
-                        editorial != null -> drawEditorialHeader(size, background, editorial)
+                        world != null -> Unit
+                        useFlatFace -> drawRect(background)
                         else -> drawPaperFront(size, poseProgress(), paper.headerPaper, line, shadow)
                     }
                 } else Modifier)) { content() }

@@ -19,7 +19,7 @@ internal fun LibraryActionsMenu(enabled: Boolean, onExport: () -> Unit, onCatego
     val strings = rememberAppStrings()
     var open by remember { mutableStateOf(false) }
     Box {
-        PaperHeaderIconButton(onClick = { open = true }, enabled = enabled) {
+        PaperHeaderIconButton(onClick = { open = true }, enabled = enabled, inverted = true) {
             Icon(Icons.Outlined.MoreVert, strings.text(R.string.library_more_actions))
         }
         DropdownMenu(expanded = open && enabled, onDismissRequest = { open = false }) {

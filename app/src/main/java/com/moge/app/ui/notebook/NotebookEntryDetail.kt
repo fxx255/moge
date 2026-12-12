@@ -1,5 +1,9 @@
 package com.moge.app.ui.notebook
 
+import com.moge.app.ui.components.worldLabel
+import com.moge.app.ui.theme.MogeTheme
+import com.moge.app.ui.theme.World
+import androidx.compose.ui.graphics.Color
 import com.moge.app.R
 import com.moge.app.ui.localization.rememberAppStrings
 
@@ -35,10 +39,12 @@ internal fun NotebookEntryDetail(
     val figures = remember(entry.figurePaths) { runCatching { RequestRepository.decodePathListStrict(entry.figurePaths) } }
     var viewer by remember(entry.id) { mutableStateOf<Pair<List<String>, Int>?>(null) }
     val onImage: (List<String>, Int) -> Unit = { paths, index -> viewer = paths to index }
+    val headingInk = if (MogeTheme.world == World.Form) MaterialTheme.colorScheme.onPrimary else Color.Unspecified
     Column(modifier.verticalScroll(rememberScrollState()).padding(contentPadding).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(category, style = MaterialTheme.typography.labelLarge, color = PaperTextColors.metadata)
-        Text(strings.text(R.string.ui_question_bfd7c), style = MaterialTheme.typography.titleMedium)
+        Text(strings.text(R.string.ui_question_bfd7c), style = MaterialTheme.typography.titleMedium,
+            color = headingInk, modifier = Modifier.worldLabel())
         com.moge.app.ui.document.DocumentCards(RequestRepository.decodePathList(entry.documentPaths))
         if (entry.questionText.isNotBlank()) AnswerMarkdownBody(entry.questionText, emptyList(), onImage)
         if (photos.isFailure) Text(strings.text(R.string.ui_could_not_read_saved_question_photos_c47fe), color = MaterialTheme.colorScheme.error)
@@ -55,7 +61,8 @@ internal fun NotebookEntryDetail(
             AnswerMarkdownBody(entry.questionTranscript, emptyList(), onImage)
         }
         if (figures.isFailure) Text(strings.text(R.string.ui_could_not_read_saved_charts_fb94a), color = MaterialTheme.colorScheme.error)
-        Text(strings.text(R.string.ui_saved_solution_3d6d8), style = MaterialTheme.typography.titleMedium)
+        Text(strings.text(R.string.ui_saved_solution_3d6d8), style = MaterialTheme.typography.titleMedium,
+            color = headingInk, modifier = Modifier.worldLabel())
         // Render both fields together: they share slots, and unanchored figures appear only once at the end.
         val fullAnswer = remember(entry.finalAnswer, entry.answerText) {
             if (entry.finalAnswer.isBlank()) entry.answerText

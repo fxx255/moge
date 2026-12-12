@@ -1,5 +1,9 @@
 package com.moge.app.ui.solve
 
+import com.moge.app.ui.components.WorldIcon
+import com.moge.app.ui.components.WorldGlyph
+import com.moge.app.ui.components.worldModeButton
+import com.moge.app.ui.theme.World
 import com.moge.app.ui.localization.label
 import com.moge.app.R
 import com.moge.app.ui.localization.rememberAppStrings
@@ -30,7 +34,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.outlined.School
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -48,16 +51,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.moge.app.domain.ConversationMode
 import com.moge.app.ui.components.excludePageSwipe
-import com.moge.app.ui.components.editorialTitleTab
-import com.moge.app.ui.components.keyinTitlePlaque
-import com.moge.app.ui.components.measureFrameTitle
 import com.moge.app.ui.components.HighlightedTitle
 import com.moge.app.ui.components.HighlightedTitleEndInset
 import com.moge.app.ui.components.HighlightedTitleStartInset
 import com.moge.app.ui.components.LocalPaperPageMotion
 import com.moge.app.ui.components.paperHeaderTitleStyle
 import com.moge.app.ui.components.paperHeaderPressColor
-import com.moge.app.ui.theme.KeyinStyle
 import com.moge.app.ui.theme.MogeTheme
 
 private data class HeaderTitle(val text: String, val newMode: ConversationMode?)
@@ -97,9 +96,8 @@ internal fun ConversationTitle(
     }
     SideEffect { previous = target }
     val interaction = remember { MutableInteractionSource() }
-    val editorial = MogeTheme.editorial
-    val keyin = MogeTheme.keyin != null
-    val modeIcon = newMode ?: conversationMode
+    val world = MogeTheme.world
+    val modeIcon = newMode ?: conversationMode.takeIf { world == null }
     val pressBackground = Modifier.background(
         paperHeaderPressColor(interaction, newMode == null || switchEnabled), MaterialTheme.shapes.small)
     val switch = if (newMode != null) Modifier.excludePageSwipe().testTag("conversation-mode-switch")
@@ -114,25 +112,16 @@ internal fun ConversationTitle(
         .combinedClickable(interactionSource = interaction, indication = null,
             onClick = {}, onLongClickLabel = strings.text(R.string.ui_edit_conversation_title_9c8af), onLongClick = onEditTitle)
     else Modifier
-    val finish = recordingFinish(newMode != null)
-    val titleTab = if (newMode != null && editorial != null) Modifier.editorialTitleTab(editorial) else Modifier
-    // The title already reserves space for its highlighter. Count that space toward the plaque inset.
-    val titleStartReserve = if (modeIcon == null) HighlightedTitleStartInset else 0.dp
-    val plaquePadding = if (keyin) Modifier.padding(
-        start = KeyinStyle.titleContentInset - titleStartReserve,
-        end = KeyinStyle.titleContentInset - HighlightedTitleEndInset,
-    ) else Modifier
-    val titleSurface = titleTab.measureFrameTitle().keyinTitlePlaque().recordingTitleFinish(finish)
-        .then(if (newMode != null) switch else Modifier).heightIn(min = 44.dp).then(plaquePadding)
-    if (finish == RecordingFinish.PRINT && newMode != null) {
-        VermilionModeTitle(newMode, solveTitle, chatTitle, animateChanges,
-            scroll = page.active, modifier = titleSurface)
+    if (world != null && newMode != null) {
+        WorldModeTitle(newMode, solveTitle, chatTitle, animateChanges,
+            scroll = page.active, modifier = Modifier.worldModeButton(world, interaction).then(switch).heightIn(min = 48.dp))
         return
     }
+    val titleSurface = (if (newMode != null) switch else Modifier).heightIn(min = 44.dp)
     Row(titleSurface, verticalAlignment = Alignment.CenterVertically) {
         modeIcon?.let { mode ->
             ConversationModeIcon(mode,
-                tint = if (keyin) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.primary)
+                tint = MaterialTheme.colorScheme.primary)
         }
         Box(Modifier.weight(1f, fill = false).then(if (newMode == null) switch.heightIn(min = 44.dp) else Modifier),
             contentAlignment = Alignment.CenterStart) {
@@ -143,12 +132,11 @@ internal fun ConversationTitle(
                 WritingTitle(text, animate = writeTitle, animateChanges = animateChanges, scroll = page.active)
             } else {
                 AnimatedContent(target, contentAlignment = Alignment.CenterStart, transitionSpec = {
-                    val duration = if (animateChanges && finish == null) ModeTitleTransitionMillis else 0
+                    val duration = if (animateChanges) ModeTitleTransitionMillis else 0
                     modeTitleTransition(duration)
                         .using(SizeTransform(clip = false, sizeAnimationSpec = { _, _ -> tween(duration) }))
                 }, label = "conversation-title") { shown ->
-                    WritingTitle(shown.text, animate = false, animateChanges = animateChanges, scroll = page.active,
-                        fitOnOneLine = finish != null)
+                    WritingTitle(shown.text, animate = false, animateChanges = animateChanges, scroll = page.active)
                 }
             }
         }
@@ -163,7 +151,8 @@ private fun modeTitleTransition(duration: Int) =
 @Composable
 private fun ConversationModeIcon(mode: ConversationMode, tint: Color) {
     val strings = rememberAppStrings()
-    Icon(if (mode == ConversationMode.CHAT) Icons.AutoMirrored.Outlined.Chat else Icons.Outlined.School,
+    WorldIcon(if (mode == ConversationMode.CHAT) WorldGlyph.Chat else WorldGlyph.Solve,
+        if (mode == ConversationMode.CHAT) Icons.AutoMirrored.Outlined.Chat else Icons.Outlined.School,
         strings.text(R.string.ui_1_s_mode_3cfe2, strings.label(mode)),
         Modifier.padding(end = ModeIconEndInset).size(ModeIconSize).testTag("conversation-mode-icon"),
         tint = tint)
@@ -171,7 +160,7 @@ private fun ConversationModeIcon(mode: ConversationMode, tint: Color) {
 
 /** Keep the print marks and touch target fixed. The icon and title travel as one unit. */
 @Composable
-private fun VermilionModeTitle(
+private fun WorldModeTitle(
     mode: ConversationMode,
     solveTitle: String,
     chatTitle: String,
@@ -180,11 +169,14 @@ private fun VermilionModeTitle(
     modifier: Modifier,
 ) {
     val style = paperHeaderTitleStyle()
-    val tint = MaterialTheme.colorScheme.primary
+    val world = requireNotNull(MogeTheme.world)
+    val edge = when (world) { World.Port -> 8.dp; World.Tide -> 14.dp; else -> 0.dp }
+    val tint = if (world == World.Orbit) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
     val motion = MogeTheme.motionEnabled
-    BoxWithConstraints(modifier, contentAlignment = Alignment.CenterStart) {
+    val padding = if (edge > 0.dp) Modifier.padding(start = edge, end = edge - HighlightedTitleEndInset) else Modifier
+    BoxWithConstraints(modifier.then(padding), contentAlignment = Alignment.CenterStart) {
         val insets = ModeIconSize + ModeIconEndInset + HighlightedTitleStartInset + HighlightedTitleEndInset
         val textWidth = if (constraints.hasBoundedWidth) {
             with(density) { (maxWidth - insets).roundToPx() }.coerceAtLeast(1)
@@ -218,7 +210,7 @@ private fun VermilionModeTitle(
         if (animate) {
             AnimatedContent(mode, modifier = titleSlot, contentAlignment = Alignment.CenterStart,
                 transitionSpec = { modeTitleTransition(ModeTitleTransitionMillis).using(null) },
-                label = "vermilion-mode-title") { shown -> ink(shown) }
+                label = "world-mode-title") { shown -> ink(shown) }
         } else {
             Box(titleSlot, contentAlignment = Alignment.CenterStart) { ink(mode) }
         }
@@ -237,7 +229,6 @@ private fun titleMarquee(motion: Boolean, scroll: Boolean): Modifier = if (motio
 @Composable
 private fun WritingTitle(
     title: String, animate: Boolean, animateChanges: Boolean, scroll: Boolean,
-    fitOnOneLine: Boolean = false,
 ) {
     val motion = MogeTheme.motionEnabled
     val reveal = remember(title) { Animatable(if (animate && animateChanges) 0f else 1f) }
@@ -250,26 +241,6 @@ private fun WritingTitle(
     }
     val marquee = titleMarquee(motion, revealed && scroll)
     val style = paperHeaderTitleStyle()
-    if (!fitOnOneLine) {
-        HighlightedTitle(title, maxLines = 1, style = style,
-            revealProgress = { reveal.value }, textModifier = marquee)
-        return
-    }
-    BoxWithConstraints {
-        val inset = HighlightedTitleStartInset + HighlightedTitleEndInset
-        val width = with(LocalDensity.current) { (maxWidth - inset).roundToPx() }.coerceAtLeast(1)
-        val measurer = rememberTextMeasurer()
-        val fitted = remember(title, style, width, measurer) {
-            fun measure(fontSize: Int) = measurer.measure(
-                title, style = style.copy(fontSize = fontSize.sp), maxLines = 1, softWrap = false,
-            ).size.width
-
-            val preferred = style.fontSize.value.toInt()
-            var fontSize = preferred
-            while (fontSize > 12 && measure(fontSize) > width) fontSize--
-            style.copy(fontSize = fontSize.sp)
-        }
-        HighlightedTitle(title, maxLines = 1, style = fitted,
-            revealProgress = { reveal.value }, textModifier = marquee)
-    }
+    HighlightedTitle(title, maxLines = 1, style = style,
+        revealProgress = { reveal.value }, textModifier = marquee)
 }

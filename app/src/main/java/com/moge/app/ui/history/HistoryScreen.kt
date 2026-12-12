@@ -1,6 +1,10 @@
 package com.moge.app.ui.history
 
 
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
+import androidx.compose.ui.platform.LocalWindowInfo
+import com.moge.app.ui.theme.World
 import com.moge.app.R
 import com.moge.app.ui.localization.rememberAppStrings
 
@@ -21,7 +25,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
-import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.Chat
@@ -35,8 +38,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
@@ -55,7 +56,6 @@ import com.moge.app.ui.photo.THUMB_MAX_PX
 import com.moge.app.ui.photo.Thumbnail
 import com.moge.app.ui.photo.rememberThumbnail
 import com.moge.app.ui.theme.MogeTheme
-import com.moge.app.ui.theme.KeyinStyle
 import com.moge.app.ui.theme.PaperTextColors
 import com.moge.app.domain.ConversationExportSource
 import com.moge.app.ui.export.ConversationPdfDialog
@@ -238,25 +238,14 @@ internal fun HistoryContent(
         }
     }
     if (deleteOpen && state.selecting) {
-        val editorial = MogeTheme.editorial
-        val frame = MogeTheme.frame
-        val keyin = MogeTheme.keyin
-        val shape = AlertDialogDefaults.shape
-        val dialogStyle = when {
-            frame != null -> Modifier
-                .shadow(frame.dialogElevation, shape)
-                .border(frame.cardBorderWidth, MaterialTheme.colorScheme.outline, shape)
-            keyin != null -> Modifier
-                .shadow(if (keyin.enhanced) 0.dp else KeyinStyle.panelElevation, shape)
-                .border(KeyinStyle.outline, keyin.seam, shape)
-            editorial == null -> Modifier
-            editorial.enhanced -> Modifier.border(1.dp, editorial.outline, shape)
-            else -> Modifier.shadow(EditorialDialogElevation, shape)
-        }
+        val world = MogeTheme.world
+        val dialogStyle = if (world == null) Modifier else Modifier.border(
+            if (world == World.Port || world == World.Form) 2.dp else 1.dp,
+            MaterialTheme.colorScheme.outline, AlertDialogDefaults.shape)
         AlertDialog(
             onDismissRequest = { deleteOpen = false },
             modifier = dialogStyle,
-            containerColor = if (editorial != null || frame != null || keyin != null) MaterialTheme.colorScheme.surface
+            containerColor = if (world != null) MaterialTheme.colorScheme.surface
                 else AlertDialogDefaults.containerColor,
             title = { Text(strings.text(R.string.ui_delete_1_s_conversations_a9236, state.selectedIds.size)) },
             text = { Text(strings.text(R.string.ui_conversations_and_messages_will_be_permanently_deleted_saved_fd14f)) },
@@ -290,7 +279,14 @@ private fun HistoryGrid(
 ) {
     val strings = rememberAppStrings()
     // 常规字号两列瀑布流；辅助大字号改一列，为正文留出足够宽度。
-    val columns = if (LocalDensity.current.fontScale > 1.5f) 1 else 2
+    val world = MogeTheme.world
+    val wide = LocalWindowInfo.current.containerSize.width >= with(LocalDensity.current) { 720.dp.roundToPx() }
+    val columns = when {
+        LocalDensity.current.fontScale > 1.5f -> 1
+        world == null -> 2
+        world == World.Port || world == World.Tide -> if (wide) 3 else 2
+        else -> if (wide) 2 else 1
+    }
     var now by remember { mutableStateOf(Instant.now()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -302,9 +298,13 @@ private fun HistoryGrid(
         columns = StaggeredGridCells.Fixed(columns), modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp,
             top = toolbarInsets.calculateTopPadding() + 8.dp, bottom = 32.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalItemSpacing = 12.dp,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalItemSpacing = if (world == World.Form || world == World.Orbit) 0.dp else 12.dp,
     ) {
-        items(state.entries, key = { it.conversation.id }) { entry ->
+        itemsIndexed(state.entries, key = { _, entry -> entry.conversation.id }, span = { index, _ ->
+            if (world == World.Tide && !wide && index % 3 == 0) StaggeredGridItemSpan.FullLine
+            else StaggeredGridItemSpan.SingleLane
+        }) { index, entry ->
             val id = entry.conversation.id
             val thumbnail = if (entry.conversation.coverImage.isNotBlank())
                 rememberThumbnail(entry.conversation.coverImage, THUMB_MAX_PX, preferProcessed = true) else Thumbnail.Failed
@@ -315,10 +315,10 @@ private fun HistoryGrid(
             val retention = historyRetentionLabel(entry, state.autoCleanupEnabled, state.retentionDays, now, generating, strings)
             // Allocate a new immutable preview when data changes; a live composable lambda
             // would otherwise update the lifted card during later recompositions.
-            val preview: @Composable () -> Unit = remember(entry, selected, selecting, generating, category, thumbnail, retention) {
-                @Composable { HistoryCard(entry, selected, selecting, true, generating, {}, category, Modifier, thumbnail, retention, showTape = false) }
+            val preview: @Composable () -> Unit = remember(index, entry, selected, selecting, generating, category, thumbnail, retention) {
+                @Composable { HistoryCard(index, entry, selected, selecting, true, generating, {}, category, Modifier, thumbnail, retention, showTape = false) }
             }
-            HistoryCard(entry, selected, selecting, state.busy, generating,
+            HistoryCard(index, entry, selected, selecting, state.busy, generating,
                 onClick = { if (drag.visual == null) { if (state.selecting) onToggle(id) else onOpen(id) } },
                 category = category,
                 modifier = Modifier.animateItem().testTag("history-card-$id")
@@ -331,7 +331,7 @@ private fun HistoryGrid(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HistoryCard(
-    entry: HistoryEntry, selected: Boolean, selecting: Boolean, busy: Boolean,
+    index: Int, entry: HistoryEntry, selected: Boolean, selecting: Boolean, busy: Boolean,
     generating: Boolean, onClick: () -> Unit, category: String, modifier: Modifier, thumbnail: Thumbnail,
     retention: String,
     showTape: Boolean = true,
@@ -339,30 +339,34 @@ private fun HistoryCard(
     val strings = rememberAppStrings()
     val shape = RoundedCornerShape(8.dp)
     val conversation = entry.conversation
-    val editorial = MogeTheme.editorial
-    val frame = MogeTheme.frame
     val colors = MaterialTheme.colorScheme
-    val keyin = MogeTheme.keyin
-    val background = when {
-        editorial != null -> if (selected) colors.surfaceVariant else Color.Transparent
-        keyin != null && selected -> keyin.selectedPaper
-        selected -> colors.primaryContainer
-        else -> colors.surface
-    }
-    val indexStyle = when {
-        editorial != null -> Modifier.editorialHistoryRow(editorial, selected)
-        frame != null && selected -> Modifier.frameSelection(colors.primary, frame)
-        frame != null -> Modifier.border(frame.cardBorderWidth, colors.outline, shape)
-        keyin != null -> Modifier.border(KeyinStyle.outline, keyin.seam, shape)
-            .keyinCardFinish(keyin, 8.dp)
-            .then(if (selected) Modifier.keyinSelection(colors.primary, keyin) else Modifier)
-        selected -> Modifier.border(2.dp, colors.primary, shape)
-        else -> Modifier
-    }
+    val world = MogeTheme.world
+    val background = if (selected) colors.primaryContainer else colors.surface
+    val indexStyle = if (selected) Modifier.border(2.dp, colors.primary, shape) else Modifier
     val statusInk = PaperTextColors.metadata
-    TapedPaperCard(modifier.clickable(enabled = !busy, role = if (selecting) Role.Checkbox else Role.Button,
+    val target = modifier.clickable(enabled = !busy, role = if (selecting) Role.Checkbox else Role.Button,
         onClickLabel = if (selecting) strings.text(R.string.ui_toggle_selection_bcab7) else strings.text(R.string.ui_open_conversation_11408), onClick = onClick)
-        .semantics(mergeDescendants = true) { if (selecting) this.selected = selected }, showTape = showTape) { cardModifier ->
+        .semantics(mergeDescendants = true) { if (selecting) this.selected = selected }
+    val time = conversation.updatedAt.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm"))
+    val status: @Composable () -> Unit = {
+        if (!generating && entry.requestStatus in setOf("INTERRUPTED", "CANCELLED")) {
+            Text(strings.text(R.string.ui_incomplete_open_to_retry_024a1), style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.error)
+        }
+        if (generating || entry.requestStatus in setOf("PREPARING", "RUNNING")) Text(strings.text(R.string.ui_generating_5f576),
+            style = MaterialTheme.typography.labelMedium, color = statusInk, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    }
+    if (world != null) {
+        val metadata = listOfNotNull(retention.takeIf { it.isNotBlank() },
+            strings.text(R.string.ui_1_s_saved_answers_27f1b, entry.favoriteCount).takeIf { entry.favoriteCount > 0 },
+            strings.text(R.string.ui_pinned_d7d97).takeIf { conversation.pinned })
+        WorldRecord(world, index, target, selected, selecting, category, conversation.title, entry.questionPreview, time,
+            chat = conversation.conversationMode == "CHAT", saved = entry.favoriteCount > 0,
+            cover = if (conversation.coverImage.isBlank()) null else ({ HistoryCover(thumbnail) }),
+            metadata = metadata.joinToString(" · "), status = status)
+        return
+    }
+    TapedPaperCard(target, showTape = showTape) { cardModifier ->
         Column(
             cardModifier.heightIn(min = 48.dp).clip(shape)
                 .background(background)
@@ -382,7 +386,7 @@ private fun HistoryCard(
                 }
                 Text(conversation.title, style = MaterialTheme.typography.titleMedium, maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
-                    color = if ((frame != null || keyin != null) && selected) colors.onPrimaryContainer else colors.onSurface,
+                    color = colors.onSurface,
                     modifier = Modifier.weight(1f))
                 Icon(if (selected) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
                     null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 4.dp).size(24.dp).alpha(if (selecting) 1f else 0f))
@@ -401,14 +405,8 @@ private fun HistoryCard(
                     color = statusInk)
             }
             if (conversation.pinned) Text(strings.text(R.string.ui_pinned_d7d97), style = MaterialTheme.typography.labelMedium, color = statusInk)
-            Text(conversation.updatedAt.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm")),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (!generating && entry.requestStatus in setOf("INTERRUPTED", "CANCELLED")) {
-                Text(strings.text(R.string.ui_incomplete_open_to_retry_024a1), style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.error)
-            }
-            if (generating || entry.requestStatus in setOf("PREPARING", "RUNNING")) Text(strings.text(R.string.ui_generating_5f576), style = MaterialTheme.typography.labelMedium,
-                color = statusInk, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            Text(time, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            status()
         }
     }
 }
@@ -416,7 +414,7 @@ private fun HistoryCard(
 @Composable
 private fun HistoryCover(thumbnail: Thumbnail) {
     val strings = rememberAppStrings()
-    Box(Modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(4.dp)).background(MogeTheme.paper.scratch),
+    Box(Modifier.fillMaxWidth().height(if (MogeTheme.world == null) 132.dp else 86.dp).clip(MogeTheme.world?.shapes?.small ?: RoundedCornerShape(4.dp)).background(MogeTheme.paper.scratch),
         contentAlignment = Alignment.Center) {
         when (thumbnail) {
             is Thumbnail.Ready -> {

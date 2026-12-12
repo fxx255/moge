@@ -27,7 +27,7 @@ internal fun FloatingPaperToolbar(
     toolbar: @Composable ColumnScope.() -> Unit,
     content: @Composable (PaddingValues) -> Unit,
 ) {
-    val transparentToolbar = MogeTheme.editorial != null
+    val transparentToolbar = MogeTheme.world != null
     // Only the scrolling body is clipped below. The raised toolbar's shadow must
     // be able to extend above this viewport into the paper behind the page title.
     SubcomposeLayout(modifier) { constraints ->
@@ -44,7 +44,7 @@ internal fun FloatingPaperToolbar(
         val body = subcompose(FloatingToolbarSlot.Content) {
             Box(Modifier.drawWithContent {
                 val clipTop = when {
-                    // The editorial toolbar shows the page paper through its unfilled filters and margins.
+                    // A transparent toolbar shows the page paper through its unfilled filters and margins.
                     transparentToolbar -> contentTop.toFloat()
                     // Raised sheets already cover the cards. Only their upper cutouts need protection.
                     toolbarTop == 0 -> PaperSearchPanelCornerRadius.toPx()

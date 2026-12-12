@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="theme_style_vermilion">White &amp; Vermilion</string>
-    <string name="theme_style_indigo">Indigo &amp; Lime</string>
+    <string name="theme_style_vermilion">Form</string>
+    <string name="theme_style_indigo">Tide</string>
 </resources>

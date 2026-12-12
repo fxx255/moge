@@ -1,5 +1,6 @@
 package com.moge.app.ui.solve
 
+import com.moge.app.ui.components.worldHeaderRule
 import com.moge.app.ui.localization.label
 import com.moge.app.R
 import com.moge.app.ui.localization.rememberAppStrings
@@ -35,8 +36,6 @@ import androidx.compose.ui.zIndex
 import com.moge.app.ui.components.GridPaper
 import com.moge.app.ui.components.aboveMovingPages
 import com.moge.app.ui.components.PaperStripHeader
-import com.moge.app.ui.components.FrameHeaderTitleSlot
-import com.moge.app.ui.components.frameHeaderCorners
 import com.moge.app.ui.components.PaperHeaderMinHeight
 import com.moge.app.ui.components.PaperHeaderIconButton
 import com.moge.app.ui.components.PaperHeaderLayout
@@ -54,6 +53,7 @@ internal fun ConversationScaffold(
     footer: @Composable () -> Unit, onDismissEditing: (() -> Unit)? = null,
     conversationMode: ConversationMode? = null,
     newConversationMode: ConversationMode? = null,
+    opening: (@Composable () -> Unit)? = null,
     modeSelectable: Boolean = true,
     onSelectMode: (ConversationMode) -> Unit = {},
     editingTitle: Boolean = false,
@@ -64,7 +64,7 @@ internal fun ConversationScaffold(
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val strings = rememberAppStrings()
-    val finish = recordingFinish(newConversationMode != null)
+    val world = MogeTheme.world
     val density = LocalDensity.current
     var footerPixels by remember { mutableIntStateOf(0) }
     val view = LocalView.current
@@ -89,24 +89,25 @@ internal fun ConversationScaffold(
         onTitleEditingChange(false)
     }
     Box(Modifier.fillMaxSize()) {
-        GridPaper(Modifier.matchParentSize()) {}
+        if (world != null && !existing && opening != null) {
+            Box(Modifier.matchParentSize().then(pageMotion.readingModifier)) { opening() }
+        } else GridPaper(Modifier.matchParentSize()) {}
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
             BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+                val inset = if (world != null) maxOf(16.dp, (maxWidth - 720.dp) / 2) else 16.dp
                 val editorMaxHeight = (maxHeight - 84.dp).coerceAtLeast(96.dp)
                 PaperHeaderLayout(Modifier.fillMaxSize(), header = {
                     PaperStripHeader(progress = { ribbon.progress.value },
                         targetProgress = if (existing) 1f else 0f,
                         overlayZIndex = if (titleEditorVisible) 4f else 1f,
                         active = pageMotion.active,
-                        flatFace = finish != null,
                         modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth()
                             .zIndex(if (titleEditorVisible) 2f else 0f)
                             .then(if (titleEditorVisible) Modifier else Modifier.headerInputShield())) {
                         Column(Modifier.fillMaxWidth().testTag("conversation-header")
                             .semantics { conversationMode?.let { stateDescription = strings.text(R.string.ui_1_s_mode_3cfe2, strings.label(it)) } }
                             .animateContentSize(tween(if (motionEnabled) 200 else 0))) {
-                            Row(Modifier.fillMaxWidth().frameHeaderCorners()
-                                .recordingHeaderFinish(finish)
+                            Row(Modifier.fillMaxWidth().worldHeaderRule(home = !existing)
                                 .heightIn(min = PaperHeaderMinHeight)
                                 .padding(start = 4.dp, end = 8.dp, top = 3.dp, bottom = 3.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -115,7 +116,7 @@ internal fun ConversationScaffold(
                                 else if (onBack != null) PaperHeaderIconButton(onClick = onBack) {
                                     Icon(Icons.AutoMirrored.Filled.ArrowBack, strings.text(R.string.ui_back_11d02))
                                 } else Spacer(Modifier.width(12.dp))
-                                FrameHeaderTitleSlot(Modifier.weight(1f)) {
+                                Box(Modifier.weight(1f)) {
                                     ConversationTitle(title, newConversationMode, modeSelectable,
                                         conversationMode = conversationMode,
                                         onEditTitle = { onTitleEditingChange(true) }.takeIf {
@@ -134,10 +135,10 @@ internal fun ConversationScaffold(
                     Box(Modifier.fillMaxSize().then(pageMotion.readingModifier).drawWithContent {
                         // The front strip covers messages. Clip only the upper gap so
                         // photographs can cover the exposed edge of the paper underneath.
-                        val top = if (titleEditorVisible) headerHeight.toPx() else PaperHeaderTopGap.toPx()
+                        val top = if (titleEditorVisible || world != null) headerHeight.toPx() else PaperHeaderTopGap.toPx()
                         clipRect(top = top.coerceAtMost(size.height)) { this@drawWithContent.drawContent() }
                     }) {
-                        content(PaddingValues(start = 16.dp, end = 16.dp,
+                        content(PaddingValues(start = inset, end = inset,
                             top = headerHeight + PaperHeaderContentGap,
                             bottom = with(density) { contentFooterPixels.toDp() } + 20.dp))
                     }
@@ -165,7 +166,11 @@ internal fun ConversationScaffold(
                             footerPixels = it.height
                             if (pageMotion.composerActive) navigationPaper?.composerHeight = it.height
                         }) {
-                            if (pageMotion.composerActive) footer()
+                            if (pageMotion.composerActive) {
+                                if (world == null) footer() else Column(
+                                    Modifier.align(Alignment.CenterHorizontally).widthIn(max = 744.dp).fillMaxWidth()
+                                ) { footer() }
+                            }
                             else Spacer(Modifier.height(with(density) { footerPixels.toDp() }))
                         }
                     }

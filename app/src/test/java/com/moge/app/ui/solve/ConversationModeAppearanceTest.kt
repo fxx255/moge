@@ -89,7 +89,7 @@ class ConversationModeAppearanceTest {
         assertTrue("Large text should still show a shaded plaque", surfaceColors().size > 1)
         compose.runOnIdle { contrast = ThemeContrast.ENHANCED }
         val enhanced = appearancePalette(ThemeStyle.KEYIN, dark = false, enhanced = true)
-        assertEquals(setOf(requireNotNull(enhanced.keyin).plaque.toArgb()), surfaceColors())
+        assertEquals(setOf(enhanced.colors.surface.toArgb()), surfaceColors())
     }
 
     private fun verifyKeyinTitleInsets(fontScale: Float) {

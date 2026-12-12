@@ -1,5 +1,6 @@
 package com.moge.app.ui.theme
 
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -20,9 +21,7 @@ import com.moge.app.ui.localization.AppLanguageProvider
 
 val LocalPaperColors = staticCompositionLocalOf { PaperExtras }
 internal val LocalThemePreferences = staticCompositionLocalOf { ThemePreferences() }
-private val LocalEditorialColors = staticCompositionLocalOf<EditorialColors?> { null }
-private val LocalFrameColors = staticCompositionLocalOf<FrameColors?> { null }
-private val LocalKeyinColors = staticCompositionLocalOf<KeyinColors?> { null }
+private val LocalWorld = staticCompositionLocalOf<World?> { null }
 private val LocalEnhancedContrast = staticCompositionLocalOf { false }
 
 // Slightly softer controls retain the paper theme's restrained geometry.
@@ -54,25 +53,24 @@ fun MogeTheme(
     val chalk = usesChalk(appearance, isSystemInDarkTheme())
     val preferences = LocalThemePreferences.current
     val enhanced = preferences.contrast == ThemeContrast.ENHANCED || rememberSystemContrast()
-    val palette = appearancePalette(preferences.style, chalk, enhanced)
+    val palette = remember(preferences.style, chalk, enhanced) { appearancePalette(preferences.style, chalk, enhanced) }
     val motionEnabled = rememberPaperMotionEnabled()
-    val typeface = rememberAppTypeface(font)
+    val face = if (font == AppFont.SYSTEM) palette.world?.font ?: font else font
+    val typeface = rememberAppTypeface(face)
     AppDisplayScale(bodyTextSizeSp, uiScalePercent) {
         AppLanguageProvider(language) {
             CompositionLocalProvider(
                 LocalAppTypeface provides typeface,
                 LocalListMarkerSettings provides listMarkers.normalized(),
                 LocalPaperColors provides palette.paper,
-                LocalEditorialColors provides palette.editorial,
-                LocalFrameColors provides palette.frame,
-                LocalKeyinColors provides palette.keyin,
+                LocalWorld provides palette.world,
                 LocalEnhancedContrast provides enhanced,
                 LocalPaperMotionEnabled provides motionEnabled,
             ) {
                 MaterialTheme(
                     colorScheme = palette.colors,
-                    typography = typographyWithFont(if (font == AppFont.SYSTEM) null else appFontFamily(typeface), language.tag),
-                    shapes = MogeShapes,
+                    typography = worldTypography(palette.world, font, typeface, language.tag),
+                    shapes = palette.world?.shapes ?: MogeShapes,
                     content = content,
                 )
             }
@@ -85,12 +83,8 @@ object MogeTheme {
         @Composable @ReadOnlyComposable get() = LocalPaperMotionEnabled.current
     val paper: PaperColors
         @Composable @ReadOnlyComposable get() = LocalPaperColors.current
-    internal val editorial: EditorialColors?
-        @Composable @ReadOnlyComposable get() = LocalEditorialColors.current
-    internal val frame: FrameColors?
-        @Composable @ReadOnlyComposable get() = LocalFrameColors.current
-    internal val keyin: KeyinColors?
-        @Composable @ReadOnlyComposable get() = LocalKeyinColors.current
+    internal val world: World?
+        @Composable @ReadOnlyComposable get() = LocalWorld.current
     internal val enhancedContrast: Boolean
         @Composable @ReadOnlyComposable get() = LocalEnhancedContrast.current
 }

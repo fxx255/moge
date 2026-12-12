@@ -97,7 +97,7 @@ class IncrementalReplyDecoder(private val targetKey: String = "reply") {
     private val pendingLetters = StringBuilder()
     /** Keep spaces after an ambiguous command until its suffix can be classified. */
     private val pendingNSpaces = StringBuilder()
-    private val pendingMembership = StringBuilder()
+    private val pendingFormulaSuffix = StringBuilder()
 
     private var sawReply = false
     private var closedValue = false
@@ -145,7 +145,7 @@ class IncrementalReplyDecoder(private val targetKey: String = "reply") {
         pendingSink = SINK_TEXT
         pendingLetters.setLength(0)
         pendingNSpaces.setLength(0)
-        pendingMembership.setLength(0)
+        pendingFormulaSuffix.setLength(0)
         awaitingNWord = false
     }
 
@@ -219,9 +219,9 @@ class IncrementalReplyDecoder(private val targetKey: String = "reply") {
      * `\nf(x)`：收词 "nf" 不再是任何命令的前缀 ⇒ 回退成「换行 + f(x)」。
      */
     private fun continueNWord(ch: Char) {
-        if (pendingMembership.isNotEmpty()) {
-            pendingMembership.append(ch)
-            resolveMembershipLookahead(complete = false)
+        if (pendingFormulaSuffix.isNotEmpty()) {
+            pendingFormulaSuffix.append(ch)
+            resolveFormulaSuffix(complete = false)
             return
         }
         val pendingWord = pendingLetters.toString()
@@ -229,8 +229,8 @@ class IncrementalReplyDecoder(private val targetKey: String = "reply") {
             pendingNSpaces.append(ch)
             return
         }
-        if (needsMembershipLookahead(pendingWord, ch, pendingNPrefix())) {
-            pendingMembership.append(ch)
+        if (needsFormulaSuffixLookahead(pendingWord, ch, pendingNPrefix())) {
+            pendingFormulaSuffix.append(ch)
             return
         }
         val isLetter = ch in 'a'..'z' || ch in 'A'..'Z'
@@ -257,12 +257,12 @@ class IncrementalReplyDecoder(private val targetKey: String = "reply") {
     }
 
     /** `\n` 收词结束：命中命令表则按 LaTeX 输出，否则输出换行。 */
-    private fun finishNWord(following: Char? = null, hasMembershipCommand: Boolean = false) {
+    private fun finishNWord(following: Char? = null, hasFormulaSuffix: Boolean = false) {
         val word = pendingLetters.toString()
         pendingLetters.setLength(0)
         awaitingNWord = false
         if (word in N_COMMANDS &&
-            !isJsonNewlineBeforeFormulaExpression(word, following, pendingNPrefix(), hasMembershipCommand)) {
+            !isJsonNewlineBeforeFormulaExpression(word, following, pendingNPrefix(), hasFormulaSuffix)) {
             // 命令名整体按字面量输出（含开头的 `\`）。
             emitPending('\\')
             for (c in word) emitCurrentAsPlain(c)
@@ -281,12 +281,12 @@ class IncrementalReplyDecoder(private val targetKey: String = "reply") {
         else -> ""
     }
 
-    private fun resolveMembershipLookahead(complete: Boolean) {
-        val match = matchMembershipCommand(pendingMembership, jsonWire = true, complete = complete)
-        if (match == MembershipCommandMatch.PARTIAL) return
-        val suffix = pendingMembership.toString()
-        pendingMembership.setLength(0)
-        finishNWord(suffix.first(), hasMembershipCommand = match == MembershipCommandMatch.MATCH)
+    private fun resolveFormulaSuffix(complete: Boolean) {
+        val match = matchFormulaSuffix(pendingLetters.toString(), pendingFormulaSuffix, jsonWire = true, complete = complete)
+        if (match == FormulaSuffixMatch.PARTIAL) return
+        val suffix = pendingFormulaSuffix.toString()
+        pendingFormulaSuffix.setLength(0)
+        finishNWord(suffix.first(), hasFormulaSuffix = match == FormulaSuffixMatch.MATCH)
         // Replay the suffix through ordinary escape decoding after the newline decision.
         for (char in suffix) consume(char)
     }
@@ -582,7 +582,7 @@ class IncrementalReplyDecoder(private val targetKey: String = "reply") {
      * 流被中断时用户最想看到的那部分内容。
      */
     fun finish(): String {
-        if (pendingMembership.isNotEmpty()) resolveMembershipLookahead(complete = true)
+        if (pendingFormulaSuffix.isNotEmpty()) resolveFormulaSuffix(complete = true)
         // EOF 时仍在挂起的转义：**尚未证明**它是不是 LaTeX（后面的字符没来）。
         // - 已确定为控制字符的语义不可能了，但也不该把半截 `\uAB` 泄漏到界面；
         // - `\n` 收词中断：退化成换行 + 已收字母（保守且不会丢内容）。

@@ -1,5 +1,8 @@
 package com.moge.app.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import com.moge.app.ui.theme.World
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -20,10 +23,23 @@ internal fun PaperHeaderIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    inverted: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    IconButton(onClick = onClick, modifier = modifier.keyinHeaderOutline(), enabled = enabled,
+    val world = MogeTheme.world
+    val scheme = MaterialTheme.colorScheme
+    if (world == World.Port || world == World.Form && inverted) {
+        val port = world == World.Port
+        val paint = if (port) Modifier.pixelFace(interaction = interaction) else Modifier.background(scheme.onBackground, CircleShape)
+        IconButton(onClick = onClick, modifier = modifier.then(paint), enabled = enabled,
+            interactionSource = interaction,
+            colors = IconButtonDefaults.iconButtonColors(
+                contentColor = if (port) scheme.onSurface else scheme.background,
+                containerColor = paperHeaderPressColor(interaction, enabled)), content = content)
+        return
+    }
+    IconButton(onClick = onClick, modifier = modifier, enabled = enabled,
         interactionSource = interaction,
         colors = IconButtonDefaults.iconButtonColors(
             containerColor = paperHeaderPressColor(interaction, enabled)),

@@ -32,6 +32,15 @@ internal fun TornPaperNote(
     onClick: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    // The saved scroll anchor is the message top. Keep the text inset stable across theme changes.
+    val insets = Modifier.padding(start = 14.dp, end = 14.dp, top = 24.dp, bottom = 23.dp)
+    val world = MogeTheme.world
+    if (world != null) {
+        Column(modifier.worldQuestion(world)
+            .clickable(enabled = enabled, role = Role.Button, onClickLabel = onClickLabel, onClick = onClick)
+            .then(insets), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+        return
+    }
     val paper = MogeTheme.paper
     Column(
         modifier
@@ -49,7 +58,7 @@ internal fun TornPaperNote(
                     x += spacing
                 }
             }
-            .padding(start = 14.dp, end = 14.dp, top = 24.dp, bottom = 23.dp),
+            .then(insets),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         content = content,
     )

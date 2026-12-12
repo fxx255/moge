@@ -1,5 +1,7 @@
 package com.moge.app.ui.solve
 
+import com.moge.app.ui.theme.MogeTheme
+import com.moge.app.ui.theme.World
 import com.moge.app.R
 import com.moge.app.ui.localization.rememberAppStrings
 
@@ -80,8 +82,9 @@ internal fun UserQuestionText(
 @Composable
 private fun UserTextBody(source: String, renderMath: Boolean, color: Color, onClick: (() -> Unit)?) {
     val textColor = color.toArgb()
-    val linkColor = MaterialTheme.colorScheme.primary.toArgb()
-    val selectionSurfaceColor = MaterialTheme.colorScheme.surface.toArgb()
+    val tide = MogeTheme.world == World.Tide && color == MogeTheme.paper.onStickyNote
+    val linkColor = if (tide) textColor else MaterialTheme.colorScheme.primary.toArgb()
+    val selectionSurfaceColor = (if (tide) MogeTheme.paper.stickyNote else MaterialTheme.colorScheme.surface).toArgb()
     val selectionScrollHost = LocalSelectionScrollHost.current
     val context = LocalContext.current
     val density = LocalDensity.current

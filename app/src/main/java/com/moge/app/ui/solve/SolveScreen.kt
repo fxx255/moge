@@ -1,6 +1,8 @@
 package com.moge.app.ui.solve
 
-import com.moge.app.ui.components.editorialToolWell
+import com.moge.app.ui.components.WorldActions
+import com.moge.app.ui.components.WorldIcon
+import com.moge.app.ui.components.WorldGlyph
 import com.moge.app.ui.theme.MogeTheme
 
 import com.moge.app.R
@@ -52,7 +54,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -176,6 +177,7 @@ fun SolveScreen(
         ConversationScaffold(title = state.title, onBack = onBack, pageMotion = pageMotion, ribbonState = ribbonState,
             conversationMode = state.conversationMode.takeIf { existing },
             newConversationMode = state.conversationMode.takeUnless { existing },
+            opening = if (!existing && state.items.isEmpty()) ({ WorldOpening(state.conversationMode) }) else null,
             modeSelectable = state.modeSelectable, onSelectMode = vm::selectConversationMode,
             editingTitle = editingTitle, onTitleEditingChange = { editingTitle = it },
             onRenameTitle = vm::renameTitle,
@@ -266,14 +268,13 @@ internal fun ConversationActions(
     onOpenSettings: () -> Unit,
 ) {
     val strings = rememberAppStrings()
-    val editorial = MogeTheme.editorial
-    Row(if (editorial != null) Modifier.editorialToolWell(editorial) else Modifier) {
+    WorldActions(home = !existingConversation) {
         if (existingConversation) {
             PaperHeaderIconButton(onClick = onNewConversation) { Icon(Icons.Outlined.AddComment, strings.text(R.string.ui_new_chat_1b7ab)) }
         } else {
-            PaperHeaderIconButton(onClick = onOpenHistory) { Icon(Icons.Outlined.History, strings.text(R.string.ui_history_68387)) }
+            PaperHeaderIconButton(onClick = onOpenHistory) { WorldIcon(WorldGlyph.History, Icons.Outlined.History, strings.text(R.string.ui_history_68387)) }
         }
-        PaperHeaderIconButton(onClick = onOpenSettings) { Icon(Icons.Outlined.Settings, strings.text(R.string.ui_settings_7debf)) }
+        PaperHeaderIconButton(onClick = onOpenSettings, inverted = true) { WorldIcon(WorldGlyph.Settings, Icons.Outlined.Settings, strings.text(R.string.ui_settings_7debf)) }
     }
 }
 
@@ -337,7 +338,7 @@ internal fun SolveList(
     DisposableEffect(selectionScrollHost) { onDispose { selectionScrollHost.dispose() } }
     if (state.items.isEmpty()) {
         Box(Modifier.fillMaxSize().padding(contentPadding).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
-            if (state.conversationId == null) {
+            if (state.conversationId == null && MogeTheme.world == null) {
                 NewConversationPlaceholder(state.conversationMode)
             }
         }
@@ -396,7 +397,7 @@ private fun NoticeLine(notice: String?, onTimeout: () -> Unit, action: (() -> Un
     val strings = rememberAppStrings()
     if (notice == null) return
     LaunchedEffect(notice) { delay(4_000); onTimeout() }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp).worldNotice(), verticalAlignment = Alignment.CenterVertically) {
         Text(notice, style = MaterialTheme.typography.bodyMedium,
             color = if (action != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
             modifier = Modifier.weight(1f).liveRegion())

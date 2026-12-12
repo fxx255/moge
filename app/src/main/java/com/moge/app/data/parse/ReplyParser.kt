@@ -135,9 +135,9 @@ private fun isLatexNCommand(raw: String, start: Int, prefix: CharSequence): Bool
     val command = word.toString()
     if (command !in LATEX_N_COMMANDS) return false
     val following = raw.getOrNull(i)
-    val hasMembershipCommand = following != null && needsMembershipLookahead(command, following, prefix) &&
-        matchMembershipCommand(raw, i, jsonWire = true) == MembershipCommandMatch.MATCH
-    return !isJsonNewlineBeforeFormulaExpression(command, following, prefix, hasMembershipCommand)
+    val hasFormulaSuffix = following != null && needsFormulaSuffixLookahead(command, following, prefix) &&
+        matchFormulaSuffix(command, raw, i, jsonWire = true) == FormulaSuffixMatch.MATCH
+    return !isJsonNewlineBeforeFormulaExpression(command, following, prefix, hasFormulaSuffix)
 }
 
 /**

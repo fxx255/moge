@@ -33,7 +33,7 @@ import org.robolectric.annotation.GraphicsMode
 class ConversationThemeInteractionTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun vermilionAndIndigoShareDefaultModeAndAttachmentControls() {
+    @Test fun customHeadersKeepModeAndAttachmentControlsInTheirSlots() {
         var style by mutableStateOf(ThemeStyle.DEFAULT)
         var mode by mutableStateOf(ConversationMode.SOLVE)
         val actions = mutableListOf<String>()
@@ -60,7 +60,14 @@ class ConversationThemeInteractionTest {
         var menuBaseline: List<androidx.compose.ui.geometry.Rect>? = null
         for (theme in listOf(ThemeStyle.DEFAULT, ThemeStyle.VERMILION, ThemeStyle.INDIGO)) {
             compose.runOnIdle { style = theme }
-            assertEquals(baseline, geometry())
+            val (header, picker, composer) = geometry()
+            assertEquals(baseline.first(), header)
+            assertEquals(baseline.last(), composer)
+            // The glass capsule and poster title have different widths but share the same anchor.
+            assertEquals(baseline[1].left, picker.left, 1f)
+            assertEquals(baseline[1].center.y, picker.center.y, 1f)
+            assertTrue(picker.height >= baseline[1].height)
+            assertTrue(picker.right <= compose.onNodeWithContentDescription("历史对话").fetchSemanticsNode().boundsInRoot.left)
             compose.onNodeWithTag("conversation-mode-switch").performClick()
             compose.onNodeWithText("新对话").assertIsDisplayed()
             compose.onNodeWithTag("conversation-mode-switch").performClick()

@@ -1,5 +1,9 @@
 package com.moge.app.ui.settings
 
+import androidx.compose.foundation.layout.widthIn
+import com.moge.app.ui.theme.World
+import com.moge.app.ui.components.worldSection
+import com.moge.app.ui.components.worldLabel
 import com.moge.app.ui.localization.label
 import com.moge.app.R
 import com.moge.app.ui.localization.rememberAppStrings
@@ -12,7 +16,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -59,7 +62,6 @@ import com.moge.app.data.prefs.UserSettings
 import com.moge.app.domain.SolveMode
 import com.moge.app.ui.components.PaperScaffold
 import com.moge.app.ui.components.PaperHeaderStyle
-import com.moge.app.ui.components.paperCard
 import com.moge.app.ui.theme.MogeTheme
 import com.moge.app.ui.theme.LocalThemePreferences
 import com.moge.app.ui.update.AppUpdateDialog
@@ -100,9 +102,10 @@ fun SettingsScreen(
 
     PaperScaffold(title = strings.text(R.string.ui_settings_7debf), onBack = onBack,
         headerStyle = PaperHeaderStyle.Single) {
+        val column = if (MogeTheme.world == null) Modifier else
+            Modifier.align(Alignment.CenterHorizontally).widthIn(max = 752.dp)
         Column(
-            Modifier
-                .fillMaxWidth()
+            column.fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -393,13 +396,14 @@ internal fun SettingsSection(title: String, content: @Composable ColumnScope.() 
     Column(
         Modifier
             .fillMaxWidth()
-            .paperCard(MaterialTheme.colorScheme.surface, MogeTheme.paper.cardStroke)
+            .worldSection()
             .padding(vertical = 12.dp),
     ) {
         Text(
             title,
             style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).worldLabel(),
+            color = if (MogeTheme.world == World.Form) MaterialTheme.colorScheme.onPrimary else Color.Unspecified,
         )
         content()
     }

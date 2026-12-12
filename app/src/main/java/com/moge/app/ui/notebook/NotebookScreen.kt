@@ -11,16 +11,14 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import com.moge.app.ui.theme.MogeTheme
-import com.moge.app.ui.theme.KeyinStyle
 import com.moge.app.ui.theme.PaperTextColors
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.*
@@ -41,7 +39,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.moge.app.data.db.NotebookCategoryEntity
 import com.moge.app.data.db.NotebookEntryEntity
 import com.moge.app.ui.components.*
 import com.moge.app.domain.ConversationExportSource
@@ -186,14 +183,14 @@ internal fun NotebookContent(
                             else -> LazyColumn(Modifier.fillMaxSize().nestedScroll(paperScroll).nestedScroll(controlSway), contentPadding = PaddingValues(start = 16.dp, end = 16.dp,
                                 top = insets.calculateTopPadding() + 16.dp, bottom = 16.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                items(state.entries, key = { it.id }) { entry ->
+                                itemsIndexed(state.entries, key = { _, entry -> entry.id }) { index, entry ->
                                     val category = state.categories.firstOrNull { it.id == entry.categoryId }?.name ?: strings.text(R.string.ui_uncategorized_b28f1)
                                     val selected = entry.id in state.selectedIds
                                     val selecting = state.selecting
-                                    val preview: @Composable () -> Unit = remember(entry, category, selected, selecting) {
-                                        @Composable { NotebookCard(entry, category, selected, selecting, true, {}, Modifier, showTape = false) }
+                                    val preview: @Composable () -> Unit = remember(index, entry, category, selected, selecting) {
+                                        @Composable { NotebookCard(index, entry, category, selected, selecting, true, {}, Modifier, showTape = false) }
                                     }
-                                    NotebookCard(entry, category, selected, selecting, state.busy,
+                                    NotebookCard(index, entry, category, selected, selecting, state.busy,
                                         onClick = { if (drag.visual == null) { if (state.selecting) onToggleSelection(entry.id) else onOpenEntry(entry.id) } },
                                         modifier = Modifier.animateItem().testTag("notebook-card-${entry.id}")
                                             .paperDragSource(drag, entry.id, entry.title, state.selectedIds, !state.busy, onToggleSelection, drop, preview))
@@ -221,38 +218,33 @@ internal fun NotebookContent(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun NotebookCard(
-    entry: NotebookEntryEntity, category: String, selected: Boolean, selecting: Boolean, busy: Boolean,
+    index: Int, entry: NotebookEntryEntity, category: String, selected: Boolean, selecting: Boolean, busy: Boolean,
     onClick: () -> Unit, modifier: Modifier,
     showTape: Boolean = true,
 ) {
     val strings = rememberAppStrings()
     val colors = MaterialTheme.colorScheme
-    val frame = MogeTheme.frame
-    val keyin = MogeTheme.keyin
-    TapedPaperCard(modifier.clickable(enabled = !busy,
+    val world = MogeTheme.world
+    val target = modifier.clickable(enabled = !busy,
         role = if (selecting) Role.Checkbox else Role.Button,
         onClickLabel = if (selecting) strings.text(R.string.ui_toggle_selection_bcab7) else strings.text(R.string.ui_open_saved_item_02dae), onClick = onClick)
-        .semantics(mergeDescendants = true) { this.selected = selected }, showTape = showTape) { cardModifier ->
-        OutlinedCard(cardModifier,
-            border = when {
-                keyin != null -> BorderStroke(KeyinStyle.outline, keyin.seam)
-                frame == null -> CardDefaults.outlinedCardBorder()
-                selected -> BorderStroke(frame.cardBorderWidth, Color.Transparent)
-                else -> BorderStroke(frame.cardBorderWidth, colors.outline)
-            },
-            colors = CardDefaults.outlinedCardColors(containerColor = if (selected) keyin?.selectedPaper ?: colors.primaryContainer
-                else colors.surface)) {
-            Column(Modifier.fillMaxWidth()
-                .then(if (frame != null && selected) Modifier.frameSelection(colors.primary, frame) else Modifier)
-                .then(if (keyin != null && selected) Modifier.keyinSelection(colors.primary, keyin) else Modifier)
-                .padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val titleColor = if ((frame != null || keyin != null) && selected) colors.onPrimaryContainer else Color.Unspecified
+        .semantics(mergeDescendants = true) { this.selected = selected }
+    val question = entry.questionText.ifBlank { entry.questionTranscript }.ifBlank { strings.text(R.string.ui_photo_question_770f1) }
+    val time = entry.updatedAt.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm"))
+    if (world != null) {
+        WorldRecord(world, index, target, selected, selecting, category, entry.title, question, time, saved = true)
+        return
+    }
+    TapedPaperCard(target, showTape = showTape) { cardModifier ->
+        OutlinedCard(cardModifier, border = CardDefaults.outlinedCardBorder(),
+            colors = CardDefaults.outlinedCardColors(containerColor = if (selected) colors.primaryContainer else colors.surface)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(entry.title, style = MaterialTheme.typography.titleMedium, maxLines = 3,
-                    overflow = TextOverflow.Ellipsis, color = titleColor)
-                Text(entry.questionText.ifBlank { entry.questionTranscript }.ifBlank { strings.text(R.string.ui_photo_question_770f1) }, maxLines = 3,
+                    overflow = TextOverflow.Ellipsis, color = Color.Unspecified)
+                Text(question, maxLines = 3,
                     overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                 Text(category, style = MaterialTheme.typography.labelMedium, color = PaperTextColors.metadata)
-                Text(entry.updatedAt.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm")),
+                Text(time,
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(if (selected) strings.text(R.string.ui_selected_743aa) else strings.text(R.string.ui_not_selected_53e2d), style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier.alpha(if (selecting) 1f else 0f)

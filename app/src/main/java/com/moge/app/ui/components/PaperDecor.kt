@@ -66,15 +66,11 @@ fun GridPaper(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val background = MaterialTheme.colorScheme.background
-    val editorial = MogeTheme.editorial
-    val frame = MogeTheme.frame
-    val keyin = MogeTheme.keyin
+    val world = MogeTheme.world
     Box(
         modifier = when {
             hasNavigationPaper() -> modifier
-            editorial != null -> modifier.editorialCanvas(background, editorial)
-            frame != null -> modifier.frameCanvas(background, frame)
-            keyin != null -> modifier.background(background)
+            world != null -> modifier.worldPage(world)
             else -> modifier.gridPaper(background, MogeTheme.paper.grid, offsetY = offsetY)
         },
         content = content,

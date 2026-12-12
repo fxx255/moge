@@ -20,17 +20,13 @@ internal object PaperTextColors {
     val answerLabel: Color
         @Composable @ReadOnlyComposable
         get() = with(MaterialTheme.colorScheme) {
-            when {
-                MogeTheme.frame != null || MogeTheme.keyin != null -> onSurfaceVariant
-                MogeTheme.editorial != null -> onSurface
-                else -> primary
-            }
+            if (MogeTheme.world == World.Orbit) secondary else primary
         }
 
     val metadata: Color
         @Composable @ReadOnlyComposable
         get() = with(MaterialTheme.colorScheme) {
-            if (MogeTheme.editorial != null || MogeTheme.frame != null || MogeTheme.keyin != null) onSurfaceVariant else primary
+            if (MogeTheme.world != null) onSurfaceVariant else primary
         }
 }
 
@@ -40,7 +36,6 @@ internal object ConversationComposerStyle {
     val pageSwitchElevation = 14.dp
     val swipeElevationDelta = pageSwitchElevation - restingElevation
     const val shadowAnimationMillis = 160
-    const val editorialShadowStrength = 0.32f
 }
 
 internal object PaperSearchStyle {

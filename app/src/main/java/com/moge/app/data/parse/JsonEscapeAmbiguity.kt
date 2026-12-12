@@ -13,40 +13,69 @@ internal fun isJsonNewlineBeforeFormulaExpression(
     word: String,
     following: Char?,
     prefix: CharSequence,
-    hasMembershipCommand: Boolean = false,
+    hasFormulaSuffix: Boolean = false,
 ): Boolean = when (word) {
-    "ne" -> isNewlineBeforeEExpression(following, hasTrailingFormulaOpener(prefix), hasMembershipCommand)
-    // A newline before a display formula's subscripted u also spells \nu_.
-    "nu" -> following == '_' && hasTrailingFormulaOpener(prefix, displayOnly = true)
+    "ne" -> isNewlineBeforeEExpression(following, hasTrailingFormulaOpener(prefix), hasFormulaSuffix)
+    // A JSON newline immediately before a leading u also spells the command \nu on the wire.
+    "nu" -> (following == '_' || following == '=' || following == '·' || following == '⋅' || hasFormulaSuffix) &&
+        hasTrailingFormulaOpener(prefix, displayOnly = true)
     else -> false
 }
 
-internal fun needsMembershipLookahead(word: String, following: Char, prefix: CharSequence): Boolean =
-    word == "ne" && following == '\\' && hasTrailingFormulaOpener(prefix)
+internal fun needsFormulaSuffixLookahead(word: String, following: Char, prefix: CharSequence): Boolean = when (word) {
+    "ne" -> following == '\\' && hasTrailingFormulaOpener(prefix)
+    "nu" -> (following == '\\' || following == '&') && hasTrailingFormulaOpener(prefix, displayOnly = true)
+    else -> false
+}
 
-internal enum class MembershipCommandMatch { MATCH, PARTIAL, NONE }
+internal enum class FormulaSuffixMatch { MATCH, PARTIAL, NONE }
 
+internal const val VECTOR_PRODUCT_COMMAND = """(?:cdot|times)(?![A-Za-z])"""
 private val LATEX_MEMBERSHIP_COMMAND = Regex("""\\(?:in|notin)(?![A-Za-z])""").toPattern()
 private val JSON_MEMBERSHIP_COMMAND = Regex("""\\(?:\\?(?:in|notin)(?![A-Za-z])|u220[89])""").toPattern()
+private val JSON_VECTOR_SUFFIX = Regex("""&[ \t]*=|\\(?:\\?$VECTOR_PRODUCT_COMMAND|u(?:00[bB]7|22[cC]5))""").toPattern()
+private val LEADING_ALIGNED_ENVIRONMENT = Regex("""\\{1,2}begin\{aligned}$""")
 
-/** Match just the next command, including its boundary so \infty stays distinct from \in. */
-internal fun matchMembershipCommand(
+/** Include the command boundary so, for example, \infty stays distinct from \in. */
+internal fun matchFormulaSuffix(
+    word: String,
     source: CharSequence,
     start: Int = 0,
     jsonWire: Boolean = false,
     complete: Boolean = true,
-): MembershipCommandMatch {
-    val pattern = if (jsonWire) JSON_MEMBERSHIP_COMMAND else LATEX_MEMBERSHIP_COMMAND
+): FormulaSuffixMatch {
+    val pattern = when (word) {
+        "ne" -> if (jsonWire) JSON_MEMBERSHIP_COMMAND else LATEX_MEMBERSHIP_COMMAND
+        "nu" -> JSON_VECTOR_SUFFIX
+        else -> return FormulaSuffixMatch.NONE
+    }
     val matcher = pattern.matcher(source).region(start, source.length)
     val matched = matcher.lookingAt()
     // A stream chunk can end in the middle of a command or just before its word boundary.
-    if (!complete && (if (matched) matcher.requireEnd() else matcher.hitEnd())) return MembershipCommandMatch.PARTIAL
-    return if (matched) MembershipCommandMatch.MATCH else MembershipCommandMatch.NONE
+    if (!complete && (if (matched) matcher.requireEnd() else matcher.hitEnd())) return FormulaSuffixMatch.PARTIAL
+    return if (matched) FormulaSuffixMatch.MATCH else FormulaSuffixMatch.NONE
 }
 
 /** Accept decoded whitespace and the escaped whitespace still present on the JSON wire. */
 private fun hasTrailingFormulaOpener(prefix: CharSequence, displayOnly: Boolean = false): Boolean {
-    var end = prefix.length
+    var end = formulaWhitespaceStart(prefix, prefix.length)
+    if (displayOnly && end > 0 && prefix[end - 1] == '}') {
+        val tailStart = (end - 20).coerceAtLeast(0)
+        val aligned = LEADING_ALIGNED_ENVIRONMENT.find(prefix.subSequence(tailStart, end))
+        if (aligned != null) end = formulaWhitespaceStart(prefix, tailStart + aligned.range.first)
+    }
+    if (end == 0) return false
+    if (prefix[end - 1] == '$') {
+        var start = end - 1
+        if (start > 0 && prefix[start - 1] == '$') start--
+        return (!displayOnly || end - start == 2) && (start == 0 || prefix[start - 1] != '\\')
+    }
+    return end >= 2 && prefix[end - 2] == '\\' &&
+        (prefix[end - 1] == '[' || !displayOnly && prefix[end - 1] == '(')
+}
+
+private fun formulaWhitespaceStart(prefix: CharSequence, from: Int): Int {
+    var end = from
     while (end > 0) {
         if (prefix[end - 1].isWhitespace()) {
             end--
@@ -62,12 +91,5 @@ private fun hasTrailingFormulaOpener(prefix: CharSequence, displayOnly: Boolean 
         }
         break
     }
-    if (end == 0) return false
-    if (prefix[end - 1] == '$') {
-        var start = end - 1
-        if (start > 0 && prefix[start - 1] == '$') start--
-        return (!displayOnly || end - start == 2) && (start == 0 || prefix[start - 1] != '\\')
-    }
-    return end >= 2 && prefix[end - 2] == '\\' &&
-        (prefix[end - 1] == '[' || !displayOnly && prefix[end - 1] == '(')
+    return end
 }

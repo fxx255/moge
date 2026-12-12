@@ -129,34 +129,28 @@ internal fun navigationPaperHeader(targetTilt: Float, showUnderlay: Boolean, zIn
 internal fun PaperNavigationLayers(content: @Composable () -> Unit) {
     val scope = remember { PaperNavigationScope() }
     val paper = MogeTheme.paper
-    val editorial = MogeTheme.editorial
-    val frame = MogeTheme.frame
-    val keyin = MogeTheme.keyin
+    val world = MogeTheme.world
     val background = MaterialTheme.colorScheme.background
+    val pageBrush = worldPageBrush(world)
     val line = PaperHeaderColors.outline
     val shadow = PaperHeaderColors.shadow
     Box(Modifier.fillMaxSize()
         .onGloballyPositioned { scope.origin = it.positionInRoot() }
         .drawWithCache {
-            val canvas = editorial?.let { EditorialCanvasPaint(size, background, it) }
-            val frameLight = frame?.let { frameCanvasLight(size, it) }
-            // Paper stays fixed during a swipe. Record its paint once and reuse it for the header mask.
-            val backdrop = if (keyin != null) null else obtainGraphicsLayer().apply {
+            val backdrop = obtainGraphicsLayer().apply {
                 record {
-                    if (canvas != null) canvas.draw(this) else {
-                        drawRect(background)
-                        if (frame == null) drawPaperGrid(paper.grid) else frameLight?.let { drawRect(it) }
-                    }
+                    drawRect(background)
+                    if (world == null) drawPaperGrid(paper.grid) else pageBrush?.let { drawRect(it) }
                 }
             }
             onDrawWithContent {
-                if (backdrop == null) drawRect(background) else drawLayer(backdrop)
+                drawLayer(backdrop)
                 // Keep a measured source until the destination has been placed. Paper is
                 // drawn once, independently of either page's ink or enter/exit animation.
                 val header = scope.measuredHeader
                 val (tilt, underlayAlpha) = scope.effectivePose()
                 val progress = ((tilt + 2f) / 4f).coerceIn(0f, 1f)
-                if (header != null && !header.flatFace() && editorial == null && frame == null && keyin == null) {
+                if (header != null && !header.flatFace() && world == null) {
                     val offset = header.position - scope.origin
                     translate(offset.x, offset.y) {
                         drawPaperUnderlay(header.size, tilt, paper.headerUnderlay, line, underlayAlpha)
@@ -164,13 +158,12 @@ internal fun PaperNavigationLayers(content: @Composable () -> Unit) {
                 }
                 drawContent()
                 fun front() {
-                    if (header == null) return
+                    if (header == null || world != null) return
                     val offset = header.position - scope.origin
                     val position = Offset(offset.x, offset.y - paperHeaderLift(progress))
                     translate(position.x, position.y) {
                         when {
-                            frame != null || keyin != null || header.flatFace() -> drawRect(background, size = header.size)
-                            editorial != null -> drawEditorialHeader(header.size, background, editorial, requireNotNull(backdrop), position)
+                            header.flatFace() -> drawRect(background, size = header.size)
                             else -> drawPaperFront(header.size, progress, paper.headerPaper, line, shadow)
                         }
                     }

@@ -1,5 +1,6 @@
 package com.moge.app.ui.solve
 
+import com.moge.app.ui.theme.World
 import com.moge.app.R
 import com.moge.app.ui.localization.rememberAppStrings
 
@@ -126,9 +127,14 @@ private fun AttachmentFan(
         actions.forEachIndexed { index, (icon, label, action) ->
             val available = enabled && expanded && (index == 2 || photosEnabled)
             Surface(onClick = { onDismiss(); action() }, enabled = available,
-                shape = CircleShape, shadowElevation = 6.dp, tonalElevation = 3.dp,
+                shape = if (MogeTheme.world == World.Port) MaterialTheme.shapes.medium else CircleShape,
+                shadowElevation = 6.dp, tonalElevation = if (MogeTheme.world == null) 3.dp else 0.dp,
                 color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                border = when (MogeTheme.world) {
+                    World.Port, World.Form -> BorderStroke(2.dp, MaterialTheme.colorScheme.outline)
+                    World.Orbit -> BorderStroke(1.dp, MaterialTheme.colorScheme.secondary)
+                    else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                },
                 modifier = Modifier.align(AbsoluteAlignment.TopLeft).size(AttachmentActionSize).graphicsLayer {
                     // Auto creates a button-sized alpha buffer that crops the Surface's shadow.
                     compositingStrategy = CompositingStrategy.ModulateAlpha
@@ -158,12 +164,20 @@ private fun AttachmentFan(
 private fun AttachmentToggle(expanded: Boolean, enabled: Boolean,
     progress: Animatable<Float, AnimationVector1D>, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val strings = rememberAppStrings()
-    IconButton(onClick = onClick, enabled = enabled,
-        modifier = modifier.size(AttachmentActionSize).semantics { stateDescription = if (expanded) strings.text(R.string.ui_expanded_fa83a) else strings.text(R.string.ui_collapsed_5dd9d) }) {
+    val world = MogeTheme.world
+    val label = strings.text(if (expanded) R.string.ui_collapse_attachments_69b7e else R.string.ui_add_attachments_dba9e)
+    val target = modifier.size(AttachmentActionSize).semantics {
+        stateDescription = if (expanded) strings.text(R.string.ui_expanded_fa83a) else strings.text(R.string.ui_collapsed_5dd9d)
+    }
+    if (world != null) {
+        WorldComposerButton(world, label, send = false, enabled = enabled, onClick = onClick, modifier = target) {
+            45f * progress.value
+        }
+    } else IconButton(onClick = onClick, enabled = enabled, modifier = target) {
         Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceVariant,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.size(34.dp)) {
             Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
-                Icon(Icons.Outlined.Add, if (expanded) strings.text(R.string.ui_collapse_attachments_69b7e) else strings.text(R.string.ui_add_attachments_dba9e),
+                Icon(Icons.Outlined.Add, label,
                     Modifier.size(22.dp).graphicsLayer { rotationZ = 45f * progress.value })
             }
         }

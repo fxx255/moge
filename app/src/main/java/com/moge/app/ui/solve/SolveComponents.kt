@@ -1,5 +1,9 @@
 package com.moge.app.ui.solve
 
+import com.moge.app.ui.components.worldLabel
+import com.moge.app.ui.components.worldAnswer
+import com.moge.app.ui.components.worldQuestion
+import com.moge.app.ui.theme.World
 import androidx.compose.ui.graphics.graphicsLayer
 
 
@@ -57,7 +61,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.key
@@ -75,7 +78,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.moge.app.ui.components.Stamp
@@ -86,20 +88,14 @@ import com.moge.app.ui.components.TornPaperNote
 import com.moge.app.ui.components.dashedBorder
 import com.moge.app.ui.components.marginLine
 import com.moge.app.ui.components.paperCard
-import com.moge.app.ui.components.keyinCardFinish
-import com.moge.app.ui.theme.KeyinStyle
 import com.moge.app.data.parse.replaceFigureAnchors
 import com.moge.app.ui.markdown.PreserveMarkdownReadingPosition
-import com.moge.app.ui.markdown.AnswerMarkdownBody
-import com.moge.app.ui.markdown.InlineFigure
 import com.moge.app.ui.markdown.MarkdownAnswer
 import com.moge.app.ui.photo.PhotoThumb
 import com.moge.app.ui.photo.PhotoOverlayIconButton
 import com.moge.app.ui.photo.QuestionPhoto
 import com.moge.app.ui.markdown.StreamingMarkdownBody
 import com.moge.app.ui.theme.ConversationComposerStyle
-import com.moge.app.ui.components.editorialQuote
-import androidx.compose.ui.graphics.Color
 import com.moge.app.ui.theme.MogeTheme
 import com.moge.app.ui.theme.PaperTextColors
 import com.moge.app.ui.theme.MonoFamily
@@ -113,20 +109,19 @@ internal fun Modifier.liveRegion(): Modifier = semantics { liveRegion = LiveRegi
 @Composable
 internal fun QuestionCard(item: SolveItem.Question, onOpenImages: (List<String>, Int) -> Unit) {
     val strings = rememberAppStrings()
-    val editorial = MogeTheme.editorial
+    val world = MogeTheme.world
     val paper = MogeTheme.paper
-    val card = if (editorial != null) Modifier.paperCard(paper.stickyNote, Color.Transparent).editorialQuote(editorial)
-        else Modifier.paperCard(MaterialTheme.colorScheme.surface, paper.cardStroke)
-    Box(Modifier.fillMaxWidth()) {
+    val card = if (world == null) Modifier.paperCard(MaterialTheme.colorScheme.surface, paper.cardStroke)
+        else Modifier.worldQuestion(world)
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopEnd) {
         Column(
-            Modifier
-                .fillMaxWidth()
+            Modifier.fillMaxWidth(if (world == null || world == World.Form) 1f else .86f)
                 .padding(top = 8.dp)
                 .then(card)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
+            if (world == null) Text(
                 strings.text(R.string.ui_question_bfd7c),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -134,11 +129,11 @@ internal fun QuestionCard(item: SolveItem.Question, onOpenImages: (List<String>,
             QuestionPhotos(item.photoPaths, onOpenImages)
             com.moge.app.ui.document.DocumentCards(item.documentPaths)
             if (item.text.isNotBlank()) {
-                UserQuestionText(item.text)
+                UserQuestionText(item.text, color = if (world == null) MaterialTheme.colorScheme.onSurface else paper.onStickyNote)
             }
             if (item.transcript.isNotBlank()) Transcript(item.transcript)
         }
-        Tape(Modifier.align(Alignment.TopCenter))
+        if (world == null) Tape(Modifier.align(Alignment.TopCenter))
     }
 }
 
@@ -165,7 +160,10 @@ private fun QuestionPhotos(paths: List<String>, onOpenImages: (List<String>, Int
 private fun Transcript(text: String) {
     val strings = rememberAppStrings()
     var expanded by rememberSaveable { mutableStateOf(false) }
-    Column(if (MogeTheme.motionEnabled) Modifier.animateContentSize() else Modifier) {
+    val panel = if (MogeTheme.world == World.Tide) Modifier
+        .background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.medium)
+        .padding(horizontal = 12.dp) else Modifier
+    Column(if (MogeTheme.motionEnabled) panel.animateContentSize() else panel) {
         Text(
             text = if (expanded) strings.text(R.string.ui_hide_recognized_text_112f0) else strings.text(R.string.ui_view_recognized_text_8f759),
             style = MaterialTheme.typography.labelLarge,
@@ -236,14 +234,15 @@ internal fun AnswerSheet(
 ) {
     val strings = rememberAppStrings()
     val paper = MogeTheme.paper
-    val editorial = MogeTheme.editorial
-    val keyin = MogeTheme.keyin
-    val answerPaper = if (editorial == null) {
-        Modifier.paperCard(MaterialTheme.colorScheme.surface, paper.cardStroke)
-            .then(if (keyin != null) Modifier.keyinCardFinish(keyin, 6.dp) else Modifier)
-    } else Modifier
-    val answerPadding = if (editorial != null || MogeTheme.frame != null || keyin != null) PaddingValues(12.dp)
-        else PaddingValues(start = 40.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
+    val world = MogeTheme.world
+    val answerPaper = if (world == null) Modifier.paperCard(MaterialTheme.colorScheme.surface, paper.cardStroke)
+        else Modifier.worldAnswer(world)
+    val answerPadding = when (world) {
+        null -> PaddingValues(start = 40.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
+        World.Garden, World.Orbit -> PaddingValues(12.dp)
+        World.Form -> PaddingValues(horizontal = 6.dp, vertical = 12.dp)
+        else -> PaddingValues(16.dp)
+    }
     val motion = MogeTheme.motionEnabled
     val generating = item.state == AnswerState.PREPARING || item.state == AnswerState.STREAMING
     val elapsedMs = rememberAnswerElapsedMs(item.startedAtMs.takeIf { generating }, item.durationMs)
@@ -270,7 +269,9 @@ internal fun AnswerSheet(
             .padding(answerPadding),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        AnswerHeader(item, conversationMode, elapsedMs)
+        val summaryIsHeader = world != null && showSummary && conversationMode == ConversationMode.SOLVE &&
+            item.modelLabel.isBlank() && elapsedMs == 0L && !generating
+        if (!summaryIsHeader) AnswerHeader(item, conversationMode, elapsedMs)
         if (generating && item.networkStatus != null) GeneratingHint(strings.text(when (item.networkStatus) {
             com.moge.app.data.llm.NetworkRecoveryStatus.WAITING -> R.string.ui_network_waiting
             com.moge.app.data.llm.NetworkRecoveryStatus.RETRYING -> R.string.ui_network_retrying
@@ -280,7 +281,10 @@ internal fun AnswerSheet(
             ScratchPad(item.id, item.reasoning, thinking = item.text.isEmpty(), elapsedMs = elapsedMs)
         }
         if (showSummary) {
-            Text(strings.text(R.string.ui_answer_8784e), style = MaterialTheme.typography.labelLarge, color = PaperTextColors.answerLabel)
+            val label = if (summaryIsHeader) Modifier.testTag("answer-header") else Modifier
+            Text(strings.text(R.string.ui_answer_8784e), modifier = label.worldLabel(),
+                style = MaterialTheme.typography.labelLarge,
+                color = if (world == World.Form) MaterialTheme.colorScheme.onPrimary else PaperTextColors.answerLabel)
             if (foldable) StreamingMarkdownBody(summary, streaming = generating, imagePaths = item.figurePaths,
                 appendUnreferencedImages = false, onImageClick = onOpenImages)
         }
@@ -485,17 +489,18 @@ internal fun FollowUpBar(
 ) {
     val strings = rememberAppStrings()
     val motionEnabled = MogeTheme.motionEnabled
-    val keyin = MogeTheme.keyin
+    val world = MogeTheme.world
     val navigationPaper = LocalPaperNavigationScope.current
     var composerHeightPx by remember { mutableIntStateOf(0) }
-    val finish = recordingFinish(state.conversationId == null && state.conversationMode == ConversationMode.SOLVE)
     val radius = ConversationComposerStyle.cornerRadius
     val shadowStrength = when {
-        MogeTheme.enhancedContrast || MogeTheme.frame != null -> 0f
-        keyin != null -> KeyinStyle.composerShadowStrength
-        MogeTheme.editorial != null -> ConversationComposerStyle.editorialShadowStrength
-        else -> 1f
+        MogeTheme.enhancedContrast -> 0f
+        world == null -> 1f
+        world == World.Garden -> .85f
+        else -> 0f
     }
+    val surface = if (world == null) Modifier.paperCard(MaterialTheme.colorScheme.surface, MogeTheme.paper.cardStroke, radius)
+        else Modifier.worldComposer(world)
     val elevation by androidx.compose.animation.core.animateDpAsState(
         if (switchingPage && swipeProgress == null && motionEnabled) {
             ConversationComposerStyle.pageSwitchElevation
@@ -520,7 +525,7 @@ internal fun FollowUpBar(
         com.moge.app.ui.document.PendingDocumentChips(state.documentPaths, onRemoveDocument)
         if (state.importingPhotos) {
             Text(strings.text(R.string.ui_adding_attachments_c3255), style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(start = 16.dp, bottom = 4.dp).liveRegion())
+                modifier = Modifier.padding(start = 16.dp, bottom = 4.dp).worldNotice().liveRegion())
         }
         Column(
             Modifier.fillMaxWidth().testTag("composer-surface")
@@ -540,13 +545,7 @@ internal fun FollowUpBar(
                     }
                     shape = RoundedCornerShape(radius)
                 }
-                .paperCard(
-                    MaterialTheme.colorScheme.surface,
-                    if (keyin != null) MaterialTheme.colorScheme.outline else MogeTheme.paper.cardStroke,
-                    radius = radius,
-                ).recordingComposerFinish(finish)
-                    .then(if (keyin != null) Modifier.keyinCardFinish(keyin, ConversationComposerStyle.cornerRadius)
-                    else Modifier),
+                .then(surface),
         ) {
             Row(
                 Modifier.fillMaxWidth()
@@ -580,6 +579,9 @@ internal fun FollowUpBar(
                             contentColor = MaterialTheme.colorScheme.onTertiary,
                         ),
                     ) { Icon(Icons.Outlined.Stop, contentDescription = strings.text(R.string.ui_stop_generation_76349)) }
+                } else if (world != null) {
+                    WorldComposerButton(world, strings.text(R.string.ui_send_1214d), send = true,
+                        enabled = state.canSend, onClick = onSend)
                 } else {
                     FilledIconButton(onClick = onSend, enabled = state.canSend) {
                         Icon(Icons.AutoMirrored.Filled.Send, contentDescription = strings.text(R.string.ui_send_1214d))

@@ -47,26 +47,22 @@ private fun normalizeStandaloneEscapedBreaks(source: String): String {
     var mathBraceDepth = 0
     var copiedUntil = 0
     val out = StringBuilder(source.length)
+    // Older replies lost the wire escape. Require the paired definition and an actual use of u.
+    val hasUVectorContext by lazy { LATIN_U_PRODUCT.containsMatchIn(source) && VECTOR_PAIR_DEFINITION.containsMatchIn(source) }
     for (token in STANDALONE_BREAK_TOKENS.findAll(source)) {
         if (source.isEscapedMarkdownToken(token.range.first)) continue
         if (token.value == "$$") {
             if (!inMath && source.hasCodeIndentAt(token.range.first)) continue
             inMath = !inMath
             mathBraceDepth = 0
-            if (inMath && !source.hasCodeIndentAt(token.range.first)) {
-                // Also repair older saved replies whose JSON decoder already converted newline+e
-                // into \ne. Check the suffix before changing the leading command.
-                val leadingE = LEADING_E_COMMAND.matchAt(source, token.range.last + 1)
-                if (leadingE != null) {
-                    val suffixStart = leadingE.range.last + 1
-                    val following = source.getOrNull(suffixStart)
-                    val hasMembershipCommand = following == '\\' &&
-                        matchMembershipCommand(source, suffixStart) == MembershipCommandMatch.MATCH
-                    if (isNewlineBeforeEExpression(following, atFormulaStart = true, hasMembershipCommand)) {
-                        val slash = leadingE.range.first + leadingE.value.indexOf('\\')
-                        out.append(source, copiedUntil, slash).append('\n')
-                        copiedUntil = slash + 2 // Keep the variable e and the rest of the formula.
-                    }
+            if (inMath) {
+                val start = token.range.last + 1
+                val slash = leadingEWithLostNewline(source, start)
+                    ?: LEADING_VECTOR_U.matchAt(source, start)?.groups?.get(1)?.range?.first
+                        ?.takeIf { hasUVectorContext }
+                if (slash != null) {
+                    out.append(source, copiedUntil, slash).append('\n')
+                    copiedUntil = slash + 2 // Keep the variable and the rest of the formula.
                 }
             }
         } else if (token.value == "{") {
@@ -89,8 +85,24 @@ private fun normalizeStandaloneEscapedBreaks(source: String): String {
     return out.append(source, copiedUntil, source.length).toString()
 }
 
+private fun leadingEWithLostNewline(source: String, start: Int): Int? {
+    val leading = LEADING_E_COMMAND.matchAt(source, start) ?: return null
+    val suffixStart = leading.range.last + 1
+    val following = source.getOrNull(suffixStart)
+    val hasMembershipCommand = following == '\\' && matchFormulaSuffix("ne", source, suffixStart) == FormulaSuffixMatch.MATCH
+    return if (isNewlineBeforeEExpression(following, atFormulaStart = true, hasMembershipCommand)) {
+        leading.groups[1]?.range?.first
+    } else null
+}
+
 private val STANDALONE_BREAK_TOKENS = Regex("""\$\$|[{}]|\\(?=\r?\n)|\\n(?=[ \t]*(?:\r?\n|$|\$\$))""")
-private val LEADING_E_COMMAND = Regex("""[ \t\r\n]*\\ne(?![A-Za-z])[ \t]*""")
+private val LEADING_E_COMMAND = Regex("""[ \t\r\n]*(\\ne)(?![A-Za-z])[ \t]*""")
+private const val PRODUCT_WITH_V = """(?:\\$VECTOR_PRODUCT_COMMAND|[·⋅])[ \t]*v(?![A-Za-z])"""
+private const val VECTOR_ASSIGNMENT = """(?:&[ \t]*)?=[ \t]*(?:\\left[ \t]*)?\("""
+private const val PAIRED_ASSIGNMENT = """$VECTOR_ASSIGNMENT[^$]*?(?<![A-Za-z\\])v[ \t]*$VECTOR_ASSIGNMENT"""
+private val LATIN_U_PRODUCT = Regex("""(?<![A-Za-z\\])u[ \t]*$PRODUCT_WITH_V""")
+private val VECTOR_PAIR_DEFINITION = Regex("""(?:\\nu|(?<![A-Za-z\\])u)[ \t]*$PAIRED_ASSIGNMENT""")
+private val LEADING_VECTOR_U = Regex("""\s*(?:\\begin\{aligned}\s*)?(\\nu)(?![A-Za-z])[ \t]*(?:$PAIRED_ASSIGNMENT|$PRODUCT_WITH_V)""")
 
 private val CODE_TOKEN = Regex("(?m)^[ \\t]{0,3}(`{3,}|~{3,})[^\\n]*(?:\\n|$)|`+")
 

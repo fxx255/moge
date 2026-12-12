@@ -1,5 +1,6 @@
 package com.moge.app.ui.solve
 
+import com.moge.app.ui.theme.World
 import com.moge.app.R
 import com.moge.app.ui.localization.rememberAppStrings
 
@@ -48,6 +49,8 @@ internal fun PaperExplanationFold(
 ) {
     val strings = rememberAppStrings()
     val paper = MogeTheme.paper
+    val world = MogeTheme.world
+    val colors = MaterialTheme.colorScheme
     val motion = MogeTheme.motionEnabled
     val progress by animateFloatAsState(
         if (expanded) 1f else 0f,
@@ -58,6 +61,16 @@ internal fun PaperExplanationFold(
         Row(
             Modifier.fillMaxWidth().heightIn(min = 48.dp)
                 .drawBehind {
+                    if (world != null) {
+                        val rule = when (world) {
+                            World.Form -> colors.onSurface
+                            World.Orbit -> colors.secondary
+                            else -> colors.outlineVariant
+                        }
+                        val thickness = if (world == World.Form) 2.dp.toPx() else 1.dp.toPx()
+                        drawLine(rule, Offset(0f, thickness / 2), Offset(size.width, thickness / 2), thickness)
+                        return@drawBehind
+                    }
                     val creaseEnd = size.width - 30.dp.toPx()
                     drawLine(paper.cardStroke.copy(alpha = 0.35f), Offset(0f, 1.dp.toPx()),
                         Offset(creaseEnd, 1.dp.toPx()), 1.dp.toPx(),
