@@ -46,6 +46,8 @@ import com.moge.app.ui.components.LocalPaperNavigationScope
 import com.moge.app.domain.ConversationMode
 import com.moge.app.ui.theme.MogeTheme
 
+internal val ConversationSidePadding = 16.dp
+
 /** Preserve reading geometry; messages pass above the underlay and below the fixed front strip. */
 @Composable
 internal fun ConversationScaffold(
@@ -94,7 +96,6 @@ internal fun ConversationScaffold(
         } else GridPaper(Modifier.matchParentSize()) {}
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
             BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-                val inset = if (world != null) maxOf(16.dp, (maxWidth - 720.dp) / 2) else 16.dp
                 val editorMaxHeight = (maxHeight - 84.dp).coerceAtLeast(96.dp)
                 PaperHeaderLayout(Modifier.fillMaxSize(), header = {
                     PaperStripHeader(progress = { ribbon.progress.value },
@@ -138,7 +139,7 @@ internal fun ConversationScaffold(
                         val top = if (titleEditorVisible || world != null) headerHeight.toPx() else PaperHeaderTopGap.toPx()
                         clipRect(top = top.coerceAtMost(size.height)) { this@drawWithContent.drawContent() }
                     }) {
-                        content(PaddingValues(start = inset, end = inset,
+                        content(PaddingValues(start = ConversationSidePadding, end = ConversationSidePadding,
                             top = headerHeight + PaperHeaderContentGap,
                             bottom = with(density) { contentFooterPixels.toDp() } + 20.dp))
                     }
@@ -166,11 +167,7 @@ internal fun ConversationScaffold(
                             footerPixels = it.height
                             if (pageMotion.composerActive) navigationPaper?.composerHeight = it.height
                         }) {
-                            if (pageMotion.composerActive) {
-                                if (world == null) footer() else Column(
-                                    Modifier.align(Alignment.CenterHorizontally).widthIn(max = 744.dp).fillMaxWidth()
-                                ) { footer() }
-                            }
+                            if (pageMotion.composerActive) footer()
                             else Spacer(Modifier.height(with(density) { footerPixels.toDp() }))
                         }
                     }

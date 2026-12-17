@@ -1,5 +1,8 @@
 package com.moge.app.data.parse
 
+/** Extra annotated arrows supported by the Android renderer. Each takes [below]{above}. */
+internal val extendedArrowCommands = setOf("xleftrightarrow", "xLeftarrow", "xRightarrow", "xLeftrightarrow")
+
 /** Source ranges that can be copied without cutting a command, its arguments or scripts in half. */
 internal data class LatexSelectionToken(val start: Int, val end: Int)
 
@@ -44,7 +47,7 @@ private class LatexTokenReader(private val source: String) {
         if (command == "left") return pairedEnd(end, "\\left", "\\right", delimiter = true)
         if (command == "begin") return pairedEnd(end, "\\begin", "\\end", delimiter = false)
         if (command == "sqrt" && source.getOrNull(end) == '[') end = groupEnd(end, '[', ']')
-        if (command == "xleftrightarrow") {
+        if (command in extendedArrowCommands) {
             var option = end
             while (source.getOrNull(option)?.isWhitespace() == true) option++
             if (source.getOrNull(option) == '[') end = groupEnd(option, '[', ']')
@@ -53,7 +56,7 @@ private class LatexTokenReader(private val source: String) {
             "frac", "dfrac", "tfrac", "binom", "dbinom", "tbinom", "overset", "underset" -> 2
             "sqrt", "mathcal", "mathbf", "mathrm", "mathit", "mathbb", "mathsf", "mathtt",
             "boldsymbol", "text", "operatorname", "overline", "underline", "hat", "bar", "vec",
-            "tilde", "widehat", "widetilde", "boxed", "fbox", "xleftrightarrow" -> 1
+            "tilde", "widehat", "widetilde", "boxed", "fbox", in extendedArrowCommands -> 1
             else -> 0
         }
         repeat(arguments) { end = atomEnd(end) }

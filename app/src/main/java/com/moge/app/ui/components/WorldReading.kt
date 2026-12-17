@@ -8,10 +8,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.dp
 import com.moge.app.ui.theme.MogeTheme
 import com.moge.app.ui.theme.World
@@ -23,7 +25,12 @@ internal fun Modifier.worldQuestion(world: World): Modifier {
     return when (world) {
         World.Garden -> {
             val shape = RoundedCornerShape(25.dp, 6.dp, 25.dp, 25.dp)
-            background(c.primary.copy(alpha = .55f), shape).padding(start = 2.dp).background(fill, shape)
+            // Paint the edge inside the bubble so it never takes space from text or formulas.
+            background(c.primary.copy(alpha = .55f), shape).drawWithCache {
+                val inset = 2.dp.toPx().coerceAtMost(size.width)
+                val face = shape.createOutline(Size(size.width - inset, size.height), layoutDirection, this)
+                onDrawBehind { translate(left = inset) { drawOutline(face, fill) } }
+            }
         }
         World.Orbit -> background(fill, RoundedCornerShape(10.dp, 10.dp, 4.dp, 10.dp))
         World.Port -> pixelFace(fill, 11.dp)

@@ -137,8 +137,8 @@ private val DUPLICATE_LATEX_COMMANDS = setOf(
     "mu", "nabla", "neq", "notin", "nu", "omega", "partial", "pi", "pm",
     "prod", "quad", "qquad", "rho", "right", "sigma", "sin", "sqrt", "sum",
     "tan", "tau", "theta", "times", "to", "setminus", "text", "mathrm", "mathbf", "mathbb",
-    "mathcal", "operatorname", "begin", "end", "xleftrightarrow",
-)
+    "mathcal", "operatorname", "begin", "end", "overset", "underset", "nLeftarrow", "nRightarrow",
+) + extendedArrowCommands
 
 /**
  * 修复 Markdown 表格在 CommonMark 下「渲染不出来」的两种常见形态。

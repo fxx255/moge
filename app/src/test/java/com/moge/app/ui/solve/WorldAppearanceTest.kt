@@ -4,7 +4,12 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import androidx.core.view.descendants
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -52,6 +57,117 @@ class WorldAppearanceTest {
 
     @Test @Config(qualifiers = "w960dp-h720dp-land-mdpi")
     fun wideOpeningsFitBetweenHeaderAndInput() = render("wide")
+
+    @Test @Config(qualifiers = "w800dp-h1066dp-mdpi")
+    fun portraitTabletOpeningsFitBetweenHeaderAndInput() = render("portrait-tablet")
+
+    @Test @Config(qualifiers = "w1280dp-h800dp-land-xhdpi")
+    fun highDensityTabletOpeningsFitBetweenHeaderAndInput() = render("tablet")
+
+    @Test @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
+    fun tabletTextAndComposerHaveAtLeastTheDefaultWidth() {
+        var style by mutableStateOf(ThemeStyle.DEFAULT)
+        val question = "题目中的条件。".repeat(30)
+        val answer = "这是回答正文。".repeat(24)
+        val state = SolveUiState(conversationId = "1", items = listOf(
+            SolveItem.Question("q", question, emptyList(), "", true),
+            SolveItem.Answer("a", AnswerState.COMPLETED, answer),
+        ))
+        compose.setContent {
+            root = LocalView.current
+            CompositionLocalProvider(LocalThemePreferences provides ThemePreferences(style)) {
+                MogeTheme(Appearance.PAPER) {
+                    ConversationScaffold("宽屏阅读", {}, {}, footer = {
+                        FollowUpBar(state, {}, {}, {}, {}, {}, {}, {})
+                    }) { padding ->
+                        SolveList(state, {}, {}, { _, _ -> }, {}, {}, contentPadding = padding)
+                    }
+                }
+            }
+        }
+        fun textWidth(text: String) = compose.runOnIdle {
+            (root as ViewGroup).descendants.filterIsInstance<TextView>()
+                .single { it.text.toString() == text }.width
+        }
+        fun inputWidth() = compose.onNodeWithTag("conversation-input").fetchSemanticsNode().boundsInRoot.width
+        val defaultQuestion = textWidth(question)
+        val defaultAnswer = textWidth(answer)
+        val defaultInput = inputWidth()
+        assertTrue(defaultAnswer > 1100)
+        for (theme in ThemeStyle.entries.drop(1)) {
+            compose.runOnIdle { style = theme }
+            assertTrue("$theme question", textWidth(question) >= defaultQuestion)
+            assertTrue("$theme answer", textWidth(answer) >= defaultAnswer)
+            assertTrue("$theme input", inputWidth() >= defaultInput)
+            capture("tablet-reading-$theme")
+        }
+    }
+
+    @Test @Config(qualifiers = "w960dp-h720dp-land-mdpi")
+    fun openingMotionStaysInTheArtworkAndStopsOnInactivePagesOrDisabledAnimations() {
+        var active by mutableStateOf(false)
+        var motion by mutableStateOf(true)
+        var style by mutableStateOf(ThemeStyle.DEFAULT)
+        var appearance by mutableStateOf(Appearance.PAPER)
+        compose.setContent {
+            root = LocalView.current
+            CompositionLocalProvider(LocalThemePreferences provides ThemePreferences(style)) {
+                MogeTheme(appearance) {
+                    CompositionLocalProvider(LocalPaperMotionEnabled provides motion) {
+                        Box(Modifier.fillMaxSize()) {
+                            WorldOpening(ConversationMode.SOLVE, active = active)
+                        }
+                    }
+                }
+            }
+        }
+        fun pixels(): IntArray {
+            compose.mainClock.advanceTimeBy(500)
+            return compose.runOnIdle {
+                val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+                try {
+                    root.draw(Canvas(bitmap))
+                    IntArray(root.width * root.height).also {
+                        bitmap.getPixels(it, 0, root.width, 0, 0, root.width, root.height)
+                    }
+                } finally { bitmap.recycle() }
+            }
+        }
+        fun checkStill(message: String, change: () -> Unit) {
+            compose.mainClock.autoAdvance = true
+            compose.runOnIdle(change)
+            compose.waitForIdle()
+            compose.mainClock.autoAdvance = false
+            assertTrue(message, pixels().contentEquals(pixels()))
+        }
+        compose.onNodeWithTag("world-opening").assertDoesNotExist()
+        for (theme in ThemeStyle.entries.drop(1)) {
+            for (day in listOf(Appearance.PAPER, Appearance.CHALK)) {
+                compose.mainClock.autoAdvance = true
+                compose.runOnIdle { style = theme; appearance = day; active = false; motion = true }
+                compose.onNodeWithTag("world-greeting").assertIsDisplayed()
+                compose.mainClock.autoAdvance = false
+                compose.runOnUiThread { active = true }
+                val first = pixels()
+                val second = pixels()
+                val label = compose.onNodeWithTag("world-greeting").fetchSemanticsNode().boundsInRoot
+                var changes = 0
+                for (i in first.indices) {
+                    if (first[i] == second[i]) continue
+                    changes++
+                    val x = i % root.width
+                    val y = i / root.width
+                    if (x >= label.left && x < label.right && y >= label.top && y < label.bottom) {
+                        throw AssertionError("Greeting changed in $theme $day at ($x, $y), bounds $label")
+                    }
+                    if (theme == ThemeStyle.KEYIN) assertTrue(y > 440 && x < 800)
+                }
+                assertTrue("$theme $day has no visible motion", changes > 30)
+                checkStill("$theme moved while inactive") { active = false }
+                checkStill("$theme ignored reduced motion") { active = true; motion = false }
+            }
+        }
+    }
 
     @Test @Config(qualifiers = "w320dp-h720dp-mdpi")
     fun narrowHighContrastOpenings() = render("narrow", enhanced = true)

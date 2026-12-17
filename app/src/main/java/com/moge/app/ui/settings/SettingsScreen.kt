@@ -1,6 +1,5 @@
 package com.moge.app.ui.settings
 
-import androidx.compose.foundation.layout.widthIn
 import com.moge.app.ui.theme.World
 import com.moge.app.ui.components.worldSection
 import com.moge.app.ui.components.worldLabel
@@ -102,10 +101,8 @@ fun SettingsScreen(
 
     PaperScaffold(title = strings.text(R.string.ui_settings_7debf), onBack = onBack,
         headerStyle = PaperHeaderStyle.Single) {
-        val column = if (MogeTheme.world == null) Modifier else
-            Modifier.align(Alignment.CenterHorizontally).widthIn(max = 752.dp)
         Column(
-            column.fillMaxWidth()
+            Modifier.fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

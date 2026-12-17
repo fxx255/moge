@@ -43,33 +43,52 @@ import com.moge.app.ui.theme.World
 
 /** Edge-to-edge opening. Only the page moves; the real header and composer stay in their measured layers. */
 @Composable
-internal fun WorldOpening(mode: ConversationMode) {
+internal fun WorldOpening(mode: ConversationMode, active: Boolean = true) {
     val world = MogeTheme.world ?: return
     val dark = MogeTheme.paper.isChalk
     val colors = MaterialTheme.colorScheme
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds().background(colors.background).testTag("world-opening")) {
-        val wide = maxWidth > maxHeight
+        if (maxWidth <= 0.dp || maxHeight <= 0.dp) return@BoxWithConstraints
+        // A portrait tablet can already fit a side-by-side composition.
+        val aspect = maxWidth / maxHeight
+        val phase = rememberOpeningPhase(world, active)
+        val wide = when (world) {
+            World.Garden, World.Tide, World.Port -> aspect >= .73f
+            else -> aspect > 1f
+        }
         when (world) {
-            World.Orbit -> CelestialMap(dark, wide)
-            World.Form -> CompositionPoster(dark, wide)
-            else -> {
-                val garden = wide && world == World.Garden
-                val paper = if (dark) Color(0xFF06261E) else Color(0xFFFFF2D9)
-                val scene = when (world) {
-                    World.Garden -> if (dark) R.drawable.world_garden_night else R.drawable.world_garden_day
-                    World.Port -> if (dark) R.drawable.world_port_night else R.drawable.world_port_day
-                    else -> if (dark) R.drawable.world_tide_night else R.drawable.world_tide_day
+            World.Orbit -> CelestialMap(dark, wide, phase)
+            World.Form -> CompositionPoster(dark, wide, phase)
+            World.Port -> PixelHarbor(dark, phase)
+            World.Garden, World.Tide -> {
+                val garden = world == World.Garden
+                val scene = if (garden) {
+                    if (dark) R.drawable.world_garden_night else R.drawable.world_garden_day
+                } else {
+                    if (dark) R.drawable.world_tide_night else R.drawable.world_tide_day
                 }
-                if (garden) Spacer(Modifier.matchParentSize().background(paper))
-                val image = ImageBitmap.imageResource(scene)
-                Image(image, null, Modifier.fillMaxHeight().fillMaxWidth(if (garden) .69f else 1f)
-                    .align(Alignment.CenterEnd).drawWithContent {
+                val paper = when {
+                    garden -> if (dark) Color(0xFF06261E) else Color(0xFFFFF2D9)
+                    dark -> Color(0xFF03132E)
+                    else -> Color(0xFFCCE3FF)
+                }
+                // Limit magnification by height even in a very wide multi-window layout.
+                val width = if (wide) minOf(maxWidth * .69f, maxHeight * .8f) else maxWidth
+                if (wide) Spacer(Modifier.matchParentSize().background(paper))
+                val artwork = ImageBitmap.imageResource(scene)
+                val bias = if (!wide) -.35f else if (garden) .14f else .24f
+                val panel = Modifier.fillMaxHeight().width(width).align(Alignment.CenterEnd)
+                Image(artwork, null, panel.drawWithContent {
                         drawContent()
-                        if (garden) drawRect(Brush.horizontalGradient(listOf(paper, paper.copy(alpha = 0f)), endX = size.width * .42f))
+                        if (wide) drawRect(Brush.horizontalGradient(listOf(paper, paper.copy(alpha = 0f)),
+                            endX = size.width * if (garden) .42f else .32f))
                     },
-                    alignment = BiasAlignment(0f, if (!wide) 0f else if (garden) .14f else -.1f),
-                    contentScale = if (!wide && world == World.Port) ContentScale.FillBounds else ContentScale.Crop,
-                    filterQuality = if (world == World.Port) FilterQuality.None else FilterQuality.Medium)
+                    alignment = BiasAlignment(0f, bias),
+                    contentScale = ContentScale.Crop, filterQuality = FilterQuality.High)
+                if (phase != null) {
+                    if (garden) GardenLights(panel, dark, wide, phase)
+                    else TideHighlights(panel, artwork, bias, dark, phase)
+                }
             }
         }
         if (maxHeight < 310.dp) return@BoxWithConstraints
@@ -84,6 +103,8 @@ internal fun WorldOpening(mode: ConversationMode) {
         }
         val top = when {
             world == World.Orbit -> 0f
+            world == World.Port && aspect >= .66f && aspect < .95f -> .13f
+            wide && world == World.Port -> .29f
             wide -> .31f
             world == World.Port -> .26f
             world == World.Garden -> .25f

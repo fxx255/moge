@@ -11,6 +11,7 @@ import android.view.ViewGroup
 import android.widget.TextView
 import com.moge.app.ui.solve.userMathSource
 import com.moge.app.data.parse.IncrementalReplyDecoder
+import com.moge.app.data.parse.normalizeReplyMarkdown
 import com.moge.app.data.parse.ReplyParser
 import io.noties.markwon.image.AsyncDrawableScheduler
 import kotlinx.serialization.json.buildJsonObject
@@ -127,6 +128,31 @@ class ScreenshotFormulaRenderTest {
         assertEquals(probability, span.drawable.destination)
         assertTrue(view.text.endsWith("。继续讲解"))
         assertSpanDraws(view, span, 900)
+    }
+
+    @Test
+    fun implicationWithNegatedConverseRendersAndCopiesFromSavedAndStreamingReplies() {
+        val formula = """\text{连续}\underset{\nLeftarrow}{\xRightarrow{\qquad}}\text{存在原函数}"""
+        val source = "\$\$\n$formula\n\$\$\n\n即"
+        assertEquals(source, normalizeReplyMarkdown(source.replace("\\", "\\\\")))
+        val raw = buildJsonObject { put("reply", source) }.toString()
+        val decoder = IncrementalReplyDecoder()
+        for (char in raw) decoder.append(char.toString())
+        val streamed = decoder.finish()
+        for (width in listOf(320, 900)) {
+            for (streaming in listOf(false, true)) {
+                val view = newView()
+                if (streaming) {
+                    val snapshot = StreamingMarkdownTokenizer().document(streamed)
+                    renderStreamingMarkdown(view, snapshot, width, Color.BLACK, Color.BLUE)
+                } else renderMarkdown(view, ReplyParser.parse(raw).reply, width, Color.BLACK, Color.BLUE)
+                val span = spans(view).single()
+                assertEquals(formula, span.drawable.destination.trim())
+                assertSpanDraws(view, span, width)
+                val text = view.text as Spanned
+                assertEquals(formula, selectedMarkdownText(text, text.getSpanStart(span), text.getSpanEnd(span)).trim())
+            }
+        }
     }
 
     @Test

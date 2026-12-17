@@ -177,7 +177,9 @@ fun SolveScreen(
         ConversationScaffold(title = state.title, onBack = onBack, pageMotion = pageMotion, ribbonState = ribbonState,
             conversationMode = state.conversationMode.takeIf { existing },
             newConversationMode = state.conversationMode.takeUnless { existing },
-            opening = if (!existing && state.items.isEmpty()) ({ WorldOpening(state.conversationMode) }) else null,
+            opening = if (!existing && state.items.isEmpty()) ({
+                WorldOpening(state.conversationMode, active = pageMotion.active && !pageMotion.switching)
+            }) else null,
             modeSelectable = state.modeSelectable, onSelectMode = vm::selectConversationMode,
             editingTitle = editingTitle, onTitleEditingChange = { editingTitle = it },
             onRenameTitle = vm::renameTitle,

@@ -58,4 +58,21 @@ class FourierArrowRenderTest {
         val tokens = atomicLatexSelectionTokens(source)
         assertEquals(annotated, source.substring(tokens[1].start, tokens[1].end))
     }
+
+    @Test fun doubleArrowsGrowForEitherLabelAndKeepOptionalArgumentsTogether() {
+        LatexEngine.init(RuntimeEnvironment.getApplication())
+        fun draw(source: String) = JLatexMathDrawable.builder(source).textSize(32f).build()
+        for (arrow in listOf("\\xRightarrow", "\\xLeftarrow", "\\xLeftrightarrow")) {
+            val short = draw("$arrow{a}")
+            val long = draw("$arrow{a+b+c+d+e}")
+            val both = draw("$arrow[a+b+c+d+e]{a}")
+            assertTrue(long.intrinsicWidth > short.intrinsicWidth)
+            assertTrue(both.intrinsicWidth > short.intrinsicWidth)
+            assertTrue(both.intrinsicHeight > short.intrinsicHeight)
+            val annotated = "$arrow [b]{a}"
+            val source = "A$annotated B"
+            val token = atomicLatexSelectionTokens(source)[1]
+            assertEquals(annotated, source.substring(token.start, token.end))
+        }
+    }
 }

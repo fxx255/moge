@@ -4,20 +4,12 @@ import com.moge.app.ui.components.worldLabel
 import com.moge.app.ui.components.worldAnswer
 import com.moge.app.ui.components.worldQuestion
 import com.moge.app.ui.theme.World
-import androidx.compose.ui.graphics.graphicsLayer
-
-
 import com.moge.app.R
 import com.moge.app.ui.localization.rememberAppStrings
 
 import com.moge.app.domain.ConversationMode
 
-import androidx.compose.ui.draw.shadow
-
 import com.moge.app.ui.components.excludePageSwipe
-import com.moge.app.ui.components.PaperControlHorizontalTravel
-import com.moge.app.ui.components.PaperControlVerticalTravel
-import com.moge.app.ui.components.paperControlSwipeFraction
 import com.moge.app.ui.components.LocalPaperNavigationScope
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
@@ -113,9 +105,10 @@ internal fun QuestionCard(item: SolveItem.Question, onOpenImages: (List<String>,
     val paper = MogeTheme.paper
     val card = if (world == null) Modifier.paperCard(MaterialTheme.colorScheme.surface, paper.cardStroke)
         else Modifier.worldQuestion(world)
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopEnd) {
+    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopEnd) {
+        val compactBubble = world != null && world != World.Form && maxWidth + ConversationSidePadding * 2 < 600.dp
         Column(
-            Modifier.fillMaxWidth(if (world == null || world == World.Form) 1f else .86f)
+            Modifier.fillMaxWidth(if (compactBubble) .86f else 1f)
                 .padding(top = 8.dp)
                 .then(card)
                 .padding(16.dp),
@@ -488,31 +481,12 @@ internal fun FollowUpBar(
     scrollSway: () -> Float = { 0f },
 ) {
     val strings = rememberAppStrings()
-    val motionEnabled = MogeTheme.motionEnabled
     val world = MogeTheme.world
     val navigationPaper = LocalPaperNavigationScope.current
     var composerHeightPx by remember { mutableIntStateOf(0) }
     val radius = ConversationComposerStyle.cornerRadius
-    val shadowStrength = when {
-        MogeTheme.enhancedContrast -> 0f
-        world == null -> 1f
-        world == World.Garden -> .85f
-        else -> 0f
-    }
     val surface = if (world == null) Modifier.paperCard(MaterialTheme.colorScheme.surface, MogeTheme.paper.cardStroke, radius)
         else Modifier.worldComposer(world)
-    val elevation by androidx.compose.animation.core.animateDpAsState(
-        if (switchingPage && swipeProgress == null && motionEnabled) {
-            ConversationComposerStyle.pageSwitchElevation
-        } else {
-            ConversationComposerStyle.restingElevation
-        },
-        tween(if (motionEnabled) ConversationComposerStyle.shadowAnimationMillis else 0),
-        label = "composer-page-shadow",
-    )
-    val drift by androidx.compose.animation.core.animateDpAsState(
-        if (switchingPage && swipeProgress == null && motionEnabled) PaperControlHorizontalTravel * swipeDirection.coerceIn(-1, 1) else 0.dp,
-        tween(if (MogeTheme.motionEnabled) 160 else 0), label = "composer-page-drift")
     Column(Modifier.fillMaxWidth().excludePageSwipe().padding(horizontal = 12.dp, vertical = 8.dp)) {
         if (state.editingQuestionId != null) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -530,21 +504,7 @@ internal fun FollowUpBar(
         Column(
             Modifier.fillMaxWidth().testTag("composer-surface")
                 .onGloballyPositioned { navigationPaper?.composerInputTop = it.positionInRoot().y }
-                .graphicsLayer {
-                    val progress = swipeProgress?.invoke()
-                    val depth = if (progress != null && motionEnabled) {
-                        paperControlSwipeFraction(progress)
-                    } else null
-                    translationX = if (depth != null) PaperControlHorizontalTravel.toPx() * swipeDirection * depth else drift.toPx()
-                    translationY = if (motionEnabled) PaperControlVerticalTravel.toPx() * scrollSway() else 0f
-                    shadowElevation = shadowStrength * if (depth != null) {
-                        ConversationComposerStyle.restingElevation.toPx() +
-                            ConversationComposerStyle.swipeElevationDelta.toPx() * depth
-                    } else {
-                        elevation.toPx()
-                    }
-                    shape = RoundedCornerShape(radius)
-                }
+                .composerMotion(switchingPage, swipeDirection, swipeProgress, scrollSway)
                 .then(surface),
         ) {
             Row(
