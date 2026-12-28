@@ -19,6 +19,7 @@ internal class SelectionScrollHost(
     private val scroll: suspend (MutatePriority, suspend ScrollScope.() -> Unit) -> Unit,
 ) {
     var viewport = RectF()
+    var onAskAboutSelection: ((String) -> Unit)? = null
     private var owner: MarkdownSelectionController? = null
     internal val selection: MarkdownSelectionController? get() = owner
     private var job: Job? = null
@@ -40,7 +41,7 @@ internal class SelectionScrollHost(
         job = null
     }
 
-    fun dispose() { owner?.finish(); stopScrolling() }
+    fun dispose() { onAskAboutSelection = null; owner?.finish(); stopScrolling() }
 
     fun drag(controller: MarkdownSelectionController) {
         if (owner !== controller || job?.isActive == true) return

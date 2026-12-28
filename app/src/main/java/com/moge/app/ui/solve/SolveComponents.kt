@@ -187,9 +187,7 @@ internal fun FollowUpNote(item: SolveItem.Question,
         ) {
             QuestionPhotos(item.photoPaths, onOpenImages)
             com.moge.app.ui.document.DocumentCards(item.documentPaths)
-            UserQuestionText(item.text, color = MogeTheme.paper.onStickyNote,
-                showSourceCopy = false,
-                onClick = if (enabled) ({ onEdit(item.id) }) else null)
+            QuotedFollowUp(item, enabled, onEdit)
         }
         if (item.versionIds.size > 1) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("question-versions")) {
@@ -483,6 +481,8 @@ internal fun FollowUpBar(
     swipeDirection: Int = 0,
     swipeProgress: (() -> Float)? = null,
     scrollSway: () -> Float = { 0f },
+    onClearQuote: () -> Unit = {},
+    quoteFocusToken: Int = 0,
 ) {
     val strings = rememberAppStrings()
     val world = MogeTheme.world
@@ -505,6 +505,9 @@ internal fun FollowUpBar(
             Text(strings.text(R.string.ui_adding_attachments_c3255), style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(start = 16.dp, bottom = 4.dp).worldNotice().liveRegion())
         }
+        state.quotedExcerpt?.let {
+            PendingQuote(it, !state.submitting && !state.switchingBranch, onClearQuote)
+        }
         Column(
             Modifier.fillMaxWidth().testTag("composer-surface")
                 .onGloballyPositioned { navigationPaper?.composerInputTop = it.positionInRoot().y }
@@ -526,6 +529,7 @@ internal fun FollowUpBar(
                         else if (state.conversationId == null) strings.text(R.string.ui_enter_a_question_86b9d) else strings.text(R.string.ui_continue_chatting_88af8),
                     enabled = !state.switchingBranch,
                     editFocusKey = state.editingQuestionId,
+                    quoteFocusToken = quoteFocusToken,
                     onPasteImages = onPasteImages,
                 )
                 ComposerAttachmentMenu(

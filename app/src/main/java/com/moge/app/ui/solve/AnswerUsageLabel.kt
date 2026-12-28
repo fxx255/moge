@@ -4,11 +4,9 @@ import com.moge.app.R
 import com.moge.app.core.TextResources
 import com.moge.app.data.llm.AnswerUsage
 import com.moge.app.data.llm.AnswerUsageCodec
+import com.moge.app.data.llm.legacyUsageSample
+import com.moge.app.data.llm.timedOutputTokens
 import java.util.Locale
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.longOrNull
 
 /** Formatting only: the runtime persists totals and field coverage, including missing HTTP usage. */
 internal fun usageLabel(usageJson: String, strings: TextResources? = null, durationMs: Long = 0): String? {
@@ -47,14 +45,11 @@ internal fun usageLabel(usageJson: String, strings: TextResources? = null, durat
         }.joinToString(" · ")
     }
 
-    val obj = runCatching { Json.parseToJsonElement(usageJson) as? JsonObject }.getOrNull() ?: return null
-    // An unsupported aggregate version must not be presented as a legacy single-request sample.
-    if (obj.containsKey("scope")) return null
-    fun field(name: String) = (obj[name] as? JsonPrimitive)?.longOrNull?.takeIf { it >= 0 }
+    val legacy = legacyUsageSample(usageJson) ?: return null
     val parts = buildList {
-        field("inputTokens")?.let { add(input(compactCount(it))) }
-        field("cachedInputTokens")?.takeIf { it > 0 }?.let { add(cached(compactCount(it))) }
-        field("outputTokens")?.let { add(output(compactCount(it))) }
+        legacy.inputTokens?.let { add(input(compactCount(it))) }
+        legacy.cachedInputTokens?.takeIf { it > 0 }?.let { add(cached(compactCount(it))) }
+        legacy.outputTokens?.let { add(output(compactCount(it))) }
     }
     return parts.takeIf { it.isNotEmpty() }?.let {
         (listOf(text(R.string.ui_usage_legacy_request, "旧版单次")) + it).joinToString(" · ")
@@ -63,9 +58,7 @@ internal fun usageLabel(usageJson: String, strings: TextResources? = null, durat
 
 /** End-to-end throughput: all reported output (including reasoning/tools) over the whole answer time. */
 internal fun averageOutputTokensPerSecond(usage: AnswerUsage, durationMs: Long): Double? {
-    if (durationMs <= 0 || usage.requestCount <= 0 || usage.priorUsageUnknown ||
-        usage.outputSamples != usage.requestCount) return null
-    val output = usage.outputTokens?.takeIf { it >= 0 } ?: return null
+    val output = usage.timedOutputTokens(durationMs) ?: return null
     // Convert before multiplying so large token totals cannot overflow a Long.
     return output.toDouble() * 1000.0 / durationMs.toDouble()
 }

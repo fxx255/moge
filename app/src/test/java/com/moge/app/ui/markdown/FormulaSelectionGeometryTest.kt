@@ -180,6 +180,33 @@ class FormulaSelectionGeometryTest {
             Regex("y\\s*\\\\geq?\\s*0").containsMatchIn(spans.first().drawable.destination))
     }
 
+    @Test fun askAboutSelectionRestoresWholeEquationAndDismissesHandles() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main)
+        val host = SelectionScrollHost(scope, 1f) { _, _ -> }
+        val view = createMarkdownTextView(activity.get(), Color.BLACK, Color.BLUE, fontSizePx = 32f, selectionScrollHost = host)
+        host.viewport = RectF(0f, 0f, 740f, 520f)
+        val received = mutableListOf<String>()
+        host.onAskAboutSelection = {
+            assertFalse(view.hasSelection())
+            received.add(it)
+        }
+        try {
+            activity.get().setContentView(view)
+            renderMarkdown(view, "$$\n$formula\n$$", 740, Color.BLACK, Color.BLUE)
+            measure(view); load(view)
+            val text = view.text as Spanned
+            val span = text.getSpans(0, text.length, BaselineLatexSpan::class.java).single()
+            val range = formulaSelectionParts(view, span)[3]
+            val selection = requireNotNull(markdownSelectionController(view))
+            selection.begin(range.start, range.end)
+            selection.askAboutSelection()
+            selection.askAboutSelection()
+            assertEquals(listOf("\$\$" + span.drawable.destination.trim() + "\$\$"), received)
+            assertFalse(selection.selecting)
+        } finally { host.dispose(); scope.coroutineContext[kotlinx.coroutines.Job]?.cancel(); activity.pause().stop().destroy() }
+    }
+
     @Test fun `partial formula selection anchors to ink and lens shows math plus highlight`() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup()
         val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main)

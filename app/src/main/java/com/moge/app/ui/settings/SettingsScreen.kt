@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -75,6 +76,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     vm: SettingsViewModel = hiltViewModel(),
     onOpenNotebook: (() -> Unit)? = null,
+    onOpenStudyStats: (() -> Unit)? = null,
 ) {
     val strings = rememberAppStrings()
     val models by vm.models.collectAsStateWithLifecycle()
@@ -147,6 +149,12 @@ fun SettingsScreen(
                         Appearance.CHALK, prefs.appearance, vm::setAppearance)
                 }
                 ThemeContrastOptions(theme.contrast, vm::setThemeContrast)
+            }
+            if (onOpenStudyStats != null) {
+                TextButton(onClick = onOpenStudyStats, modifier = Modifier.fillMaxWidth().worldSection()) {
+                    Icon(Icons.Outlined.BarChart, null, Modifier.padding(end = 8.dp))
+                    Text(strings.text(R.string.study_stats_title))
+                }
             }
             DataSection(
                 cacheBytes = cacheBytes,

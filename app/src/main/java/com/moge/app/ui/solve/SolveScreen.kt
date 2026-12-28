@@ -36,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -107,6 +108,7 @@ fun SolveScreen(
     var selection by remember { mutableStateOf<AnswerSelection?>(null) }
     var savedFavoriteId by rememberSaveable { mutableStateOf<String?>(null) }
     val observedId = state.conversationId
+    var quoteFocusToken by remember(observedId) { mutableIntStateOf(0) }
     var editingTitle by rememberSaveable(observedId) { mutableStateOf(false) }
     LaunchedEffect(observedId, pageMotion.active) { if (pageMotion.active) onConversationObserved(observedId) }
     LaunchedEffect(state.notice) {
@@ -215,6 +217,7 @@ fun SolveScreen(
                 onOpenPendingPhoto = { index -> viewer = state.photos to index },
                 onRemovePendingPhoto = vm::removePhoto, onRemoveDocument = vm::removeDocument,
                 onPasteImages = vm::pasteImages, onCancelEditing = dismissEditing,
+                onClearQuote = vm::clearQuote, quoteFocusToken = quoteFocusToken,
                 switchingPage = pageMotion.switching, swipeDirection = pageMotion.direction,
                 swipeProgress = pageMotion.progress, scrollSway = { composerSway.fraction })
         }) { padding ->
@@ -223,6 +226,7 @@ fun SolveScreen(
                 onOpenImages = { paths, index -> viewer = paths to index },
                 onShare = { chooseQuestion(it, false) }, onSave = { chooseQuestion(it, true) },
                 onResume = vm::resume,
+                onAskAboutSelection = { if (vm.quoteExcerpt(it)) quoteFocusToken++ },
                 onEdit = vm::editQuestion, onSwitchVersion = vm::switchVersion,
                 readBranchViewport = { key -> observedId?.let { readViewport(it + "__path__" + key) } },
                 saveBranchViewport = { key, viewport -> observedId?.let { saveViewport(it + "__path__" + key, viewport) } },
@@ -311,6 +315,7 @@ internal fun SolveList(
     saveBranchViewport: (String, ConversationViewport) -> Unit = { _, _ -> },
     active: Boolean = true,
     modifier: Modifier = Modifier,
+    onAskAboutSelection: ((String) -> Unit)? = null,
 ) {
     val scroll = rememberConversationListScroll(conversationId, state.items, initialViewport,
         contentPadding, active, saveViewport, readBranchViewport, saveBranchViewport,
@@ -329,6 +334,9 @@ internal fun SolveList(
         }
     }
     SideEffect {
+        selectionScrollHost.onAskAboutSelection = onAskAboutSelection.takeIf {
+            active && state.draftLoaded && !state.submitting && !state.switchingBranch && state.conversationId != null
+        }
         readingScrollHost.enabled = active
         readingScrollHost.updateMessages(state.items.map { it.id })
     }

@@ -47,6 +47,7 @@ internal fun ComposerTextField(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     editFocusKey: String? = null,
+    quoteFocusToken: Int = 0,
 ) {
     val binding = remember { ComposerTextBinding(value) }
     val onChange by rememberUpdatedState(onValueChange)
@@ -62,8 +63,13 @@ internal fun ComposerTextField(
     }
     // Wait for the restored draft and the enabled field to be attached. Typing and
     // attachment updates must not request focus again or move the editing cursor.
-    LaunchedEffect(editFocusKey, enabled) {
-        if (editFocusKey != null && enabled) {
+    // A restored quote is not a focus request. Only an action from this mounted page
+    // should reopen the keyboard, including selecting the same excerpt twice.
+    val previousQuote = remember { androidx.compose.runtime.mutableIntStateOf(quoteFocusToken) }
+    LaunchedEffect(editFocusKey, enabled, quoteFocusToken) {
+        val quoted = previousQuote.intValue != quoteFocusToken
+        previousQuote.intValue = quoteFocusToken
+        if ((quoted || editFocusKey != null) && enabled) {
             withFrameNanos { }
             focusRequester.requestFocus()
             keyboard?.show()

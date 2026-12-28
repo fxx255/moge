@@ -29,6 +29,7 @@ internal fun selectedMarkdownText(
     start: Int,
     end: Int,
     delimitFormulas: Boolean = false,
+    wholeFormulas: Boolean = false,
 ): String {
     val selection = snapFormulaSelection(text, start, end)
     if (text !is Spanned || selection.start == selection.end) {
@@ -50,8 +51,9 @@ internal fun selectedMarkdownText(
             val selected = formulaTokenOffsets(text, span).filter { (_, range) ->
                 range.start < selection.end && range.end > selection.start
             }
-            if (selected.isNotEmpty()) {
-                val latex = selectedLatexSource(source, selected.first().first.start, selected.last().first.end)
+            if (wholeFormulas || selected.isNotEmpty()) {
+                val latex = if (wholeFormulas) source
+                    else selectedLatexSource(source, selected.first().first.start, selected.last().first.end)
                 if (!delimitFormulas) append(latex)
                 else if ('\n' in latex) {
                     // Markwon requires multiline math delimiters on separate

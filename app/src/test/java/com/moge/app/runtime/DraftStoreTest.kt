@@ -100,6 +100,23 @@ class DraftStoreTest {
         assertEquals("会话二", store.load("c2")?.text)
     }
 
+    @Test fun quotedDraftSlotsSurviveRestartWithoutAliasingOrInventingAttachments() = runBlocking {
+        val a = "c1__path__分支/左"
+        val b = "c1__path__分支/右"
+        store.save(a, "问题\u0000quote:插入", emptyList(), quotedExcerpt = "公式\n\u0000/内容")
+        store.save(b, "", emptyList(), quotedExcerpt = "右")
+        store.save("c2__path__分支/右", "", emptyList(), quotedExcerpt = "其他")
+        val restarted = freshStore()
+        assertEquals("问题\uFFFDquote:插入", restarted.load(a)?.text)
+        assertEquals("公式\n\uFFFD/内容", restarted.load(a)?.quotedExcerpt)
+        assertEquals("右", restarted.load(b)?.quotedExcerpt)
+        assertTrue(restarted.referencedPhotoPaths().isEmpty())
+        freshStore().clearConversation("c1")
+        assertNull(freshStore().load(a))
+        assertNull(freshStore().load(b))
+        assertEquals("其他", freshStore().load("c2__path__分支/右")?.quotedExcerpt)
+    }
+
     // ── reserve / persist：revision 与 pending ──
 
     @Test

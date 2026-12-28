@@ -280,6 +280,35 @@ interface ConversationDao {
 
     @Query("SELECT id FROM conversation")
     suspend fun allConversationIds(): List<String>
+
+    // Count each conversation once per window. Branches and follow-ups add active days,
+    // not duplicate subjects. Never project message bodies or credentials into statistics.
+    @Query("""
+        SELECT c.conversation_mode AS mode, c.category_id AS categoryId,
+               n.name AS categoryName, COUNT(*) AS conversations
+        FROM conversation c LEFT JOIN notebook_category n ON n.id = c.category_id
+        WHERE EXISTS (SELECT 1 FROM message q WHERE q.conversation_id = c.id AND q.role = 'user'
+                      AND q.created_at >= :start AND q.created_at < :end)
+        GROUP BY c.conversation_mode, c.category_id, n.name
+    """)
+    suspend fun studyGroups(start: Long, end: Long): List<StudyGroup>
+
+    @Query("""
+        SELECT DISTINCT created_at FROM message
+        WHERE role = 'user' AND created_at >= :start AND created_at < :end
+    """)
+    suspend fun studyTimes(start: Long, end: Long): List<Long>
+
+    @Query("""
+        SELECT m.model_label AS model, m.usage_json AS usageJson, m.duration_ms AS durationMs
+        FROM message m
+        WHERE m.role = 'assistant' AND m.created_at >= :start AND m.created_at < :end
+          AND (m.usage_json != '' OR m.duration_ms > 0 OR
+               ((m.content != '' OR m.final_answer != '')
+                AND NOT EXISTS (SELECT 1 FROM request r WHERE r.conversation_id = m.conversation_id
+                                AND r.answer_message_id = m.id AND r.status != 'COMPLETED')))
+    """)
+    suspend fun studyUsage(start: Long, end: Long): List<StudyUsage>
 }
 
 /** Messages, branch selection and request status must describe the same transaction. */

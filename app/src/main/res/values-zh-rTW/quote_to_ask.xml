@@ -1,0 +1,6 @@
+<resources>
+    <string name="ui_ask_about_selection">追問這段</string>
+    <string name="ui_clear_quote">清除引用</string>
+    <string name="ui_expand_quote">展開引用</string>
+    <string name="ui_fold_quote">收合引用</string>
+</resources>

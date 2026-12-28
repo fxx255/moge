@@ -1020,6 +1020,86 @@ class SolveViewModelTest {
         return record
     }
 
+    @Test fun quotingSurvivesDraftRestoreAndSendsFullLatexExactlyOnce() = runBlocking {
+        val id = conversations.createConversation("引用", SolveMode.DETAILED).id
+        branchTurn(id, "首问", null)
+        val model = vm(id)
+        model.awaitState { it.items.size == 2 }
+        val excerpt = "条件".repeat(200) + "\n\n\$\$\\frac{x}{y}\$\$"
+        assertTrue(model.quoteExcerpt(excerpt))
+        model.awaitState { it.quotedExcerpt == excerpt }
+        assertFalse(model.uiState.value.canSend)
+        assertFalse(drafts.clearIfBaselineMatches(id, ""))
+        assertTrue(drafts.referencedPhotoPaths().none { it.contains("条件") })
+        model.onInputChange("为什么？")
+        val restored = vm(id)
+        restored.awaitState { it.quotedExcerpt == excerpt && it.input == "为什么？" }
+        restored.send()
+        val after = restored.awaitState { it.items.size == 4 && !it.submitting && it.quotedExcerpt == null }
+        val question = after.items.filterIsInstance<SolveItem.Question>().last()
+        val sent = QuotedQuestion("为什么？", excerpt)
+        assertEquals(sent.message(), question.text)
+        coVerify(exactly = 1) { manager.submit(match { it.userText == sent.message() }, any(), any(), any(), any(), protection) }
+        assertNull(drafts.load(id))
+        restored.editQuestion(question.id)
+        val edit = restored.awaitState { it.editingQuestionId == question.id && it.input == "为什么？" && it.quotedExcerpt == excerpt && !it.switchingBranch }
+        assertFalse(edit.canSend)
+        restored.clearQuote()
+        restored.awaitState { it.quotedExcerpt == null && it.input == "为什么？" && it.canSend }
+        restored.cancelEditing()
+        restored.awaitState { it.editingQuestionId == null && it.input.isEmpty() && it.quotedExcerpt == null }
+        assertEquals(4, conversations.messages(id).size)
+    }
+
+    @Test fun typingDuringQuotedSubmitKeepsOnlyTheNextQuestion() = runBlocking {
+        val id = conversations.createConversation("并发输入", SolveMode.DETAILED).id
+        branchTurn(id, "首问", null)
+        val model = vm(id)
+        val sent = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        coEvery { manager.submit(any(), any(), any(), any(), any(), protection) } coAnswers {
+            val submission = firstArg<GenerationManager.Submission>()
+            sent.complete(Unit)
+            resume.await()
+            requests.createRequest(id, "u-new", "a-new", "att", submission.userText, emptyList(), "")
+        }
+        model.awaitState { it.items.size == 2 }
+        model.onInputChange("为何如此")
+        assertTrue(model.quoteExcerpt("条件"))
+        model.send()
+        model.awaitState { it.submitting && sent.isCompleted }
+        model.onInputChange("下一个问题")
+        assertFalse(model.quoteExcerpt("提交时的新引用"))
+        resume.complete(Unit)
+        val state = model.awaitState { !it.submitting && it.items.size == 4 && it.quotedExcerpt == null }
+        assertEquals("下一个问题", state.input)
+        assertEquals(DraftStore.Draft("下一个问题", emptyList()), drafts.load(id))
+    }
+
+    @Test fun quoteIsLocalToItsBranchAndRejectedSubmissionsRetainIt() = runBlocking {
+        val id = conversations.createConversation("版本", SolveMode.DETAILED).id
+        branchTurn(id, "原题", null)
+        branchTurn(id, "左")
+        branchTurn(id, "右", "answer-原题")
+        val model = vm(id)
+        model.awaitState { it.items.size == 4 }
+        assertTrue(model.quoteExcerpt("右侧回答"))
+        model.onInputChange("右侧草稿")
+        model.switchVersion("左")
+        model.awaitState { it.items.getOrNull(2)?.id == "左" && it.quotedExcerpt == null && !it.switchingBranch }
+        assertTrue(model.quoteExcerpt("左侧回答"))
+        model.switchVersion("右")
+        model.awaitState { it.input == "右侧草稿" && it.quotedExcerpt == "右侧回答" && !it.switchingBranch }
+        coEvery { manager.submit(any(), any(), any(), any(), any(), protection) } throws ModelException(ModelException.Kind.NOT_CONFIGURED, "未配置")
+        model.send()
+        val failed = model.awaitState { it.notice == "未配置" && !it.submitting }
+        assertEquals("右侧草稿", failed.input)
+        assertEquals("右侧回答", failed.quotedExcerpt)
+        model.switchVersion("左")
+        model.awaitState { it.quotedExcerpt == "左侧回答" && it.input.isEmpty() && !it.switchingBranch }
+        Unit
+    }
+
     @Test fun typingBeforeBranchDraftRecoveryFinishesPersistsToTheSelectedBranch() = runBlocking {
         val id = conversations.createConversation("提前输入", SolveMode.DETAILED).id
         branchTurn(id, "首问", null)

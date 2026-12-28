@@ -1,0 +1,26 @@
+<resources>
+    <string name="study_stats_title">学習と使用量</string>
+    <string name="study_week">過去7日</string>
+    <string name="study_month">過去30日</string>
+    <string name="study_all">全期間</string>
+    <string name="study_solved">解いた問題</string>
+    <string name="study_chats">チャット</string>
+    <string name="study_streak">連続日数</string>
+    <string name="study_active">活動日数</string>
+    <string name="study_subjects">科目とカテゴリ</string>
+    <string name="study_model_title">モデルの使用量</string>
+    <string name="study_unknown_model">モデル不明</string>
+    <string name="study_uncategorized">未分類</string>
+    <string name="study_calls">呼び出し %1$s 回</string>
+    <string name="study_input">入力トークン</string>
+    <string name="study_output">出力トークン</string>
+    <string name="study_latency">平均回答時間</string>
+    <string name="study_rate">出力速度</string>
+    <string name="study_seconds">%1$s 秒</string>
+    <string name="study_empty">この期間の学習記録はありません</string>
+    <string name="study_failed">学習記録を読み込めませんでした</string>
+    <string name="study_retry">再読み込み</string>
+    <string name="study_limited">≥ は一部のみ集計、— はデータなしを示します。</string>
+    <string name="study_basis">端末に残っている履歴を集計します。同じ会話の追加質問は重複して数えません。</string>
+    <string name="study_loading">集計中…</string>
+</resources>

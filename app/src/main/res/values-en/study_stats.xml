@@ -1,0 +1,26 @@
+<resources>
+    <string name="study_stats_title">Study &amp; usage</string>
+    <string name="study_week">Last 7 days</string>
+    <string name="study_month">Last 30 days</string>
+    <string name="study_all">All time</string>
+    <string name="study_solved">Problems</string>
+    <string name="study_chats">Chats</string>
+    <string name="study_streak">Current streak (days)</string>
+    <string name="study_active">Active days</string>
+    <string name="study_subjects">Subjects &amp; categories</string>
+    <string name="study_model_title">Model usage</string>
+    <string name="study_unknown_model">Unknown model</string>
+    <string name="study_uncategorized">Uncategorized</string>
+    <string name="study_calls">%1$s calls</string>
+    <string name="study_input">Input tokens</string>
+    <string name="study_output">Output tokens</string>
+    <string name="study_latency">Avg. answer time</string>
+    <string name="study_rate">Output speed</string>
+    <string name="study_seconds">%1$s s</string>
+    <string name="study_empty">No activity in this period</string>
+    <string name="study_failed">Could not load activity</string>
+    <string name="study_retry">Reload</string>
+    <string name="study_limited">≥ indicates partial usage. — means no data is available.</string>
+    <string name="study_basis">Based on local history. Follow-ups in the same thread do not count as new problems or chats.</string>
+    <string name="study_loading">Loading activity…</string>
+</resources>

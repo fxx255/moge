@@ -5,4 +5,5 @@
          重复渲染会重启公式的异步加载）。 -->
     <item name="markdown_render_key" type="id" />
     <item name="streaming_markdown_cache" type="id" />
+    <item name="ask_about_selection" type="id" />
 </resources>

@@ -30,6 +30,7 @@ internal class SolveDraftCoordinator(
     private val localizedText: LocalizedText,
 ) {
     val input = MutableStateFlow("")
+    val quotedExcerpt = MutableStateFlow<String?>(null)
     val selectedMode = MutableStateFlow(ConversationMode.fromName(savedState.get<String>(Routes.ARG_DRAFT_MODE)))
     val photos = MutableStateFlow<List<String>>(emptyList())
     val importingPhotos = MutableStateFlow(false)
@@ -66,8 +67,7 @@ internal class SolveDraftCoordinator(
                     target = targetId?.let { id -> conversationRepository.messages(key).firstOrNull { it.id == id && it.role == "user" } }
                     target?.let { restoredSlot = editDraftSlot(key, it.id) }
                 }
-                draftStore.load(restoredSlot) ?: target?.let { original -> DraftStore.Draft(original.content,
-                    RequestRepository.decodePathList(original.imagePaths), RequestRepository.decodePathList(original.documentPaths)) }
+                draftStore.load(restoredSlot) ?: target?.let { originalDraft(it) }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -77,6 +77,7 @@ internal class SolveDraftCoordinator(
                 draftSlot = restoredSlot
                 editing.value = target
                 input.value = draft?.text.orEmpty()
+                quotedExcerpt.value = draft?.quotedExcerpt
                 // 缺图引用照样恢复：发送时 persistAttachments 会明确报错，而不是悄悄丢图。
                 photos.value = draft?.photoPaths.orEmpty().take(CaptureStore.MAX_PHOTOS)
                 documents.value = draft?.documentPaths.orEmpty()
@@ -112,6 +113,24 @@ internal class SolveDraftCoordinator(
         input.value = text
         saveDraft()
     }
+    fun quote(excerpt: String?): Boolean {
+        if (!draftLoaded.value || switchingBranch.value || submitting.value) return false
+        if (excerpt != null && (excerpt.isBlank() || conversationId.value == null)) return false
+        quotedExcerpt.value = excerpt?.replace('\u0000', '\uFFFD')
+        saveDraft()
+        return true
+    }
+
+    private fun originalDraft(original: MessageEntity): DraftStore.Draft {
+        val question = QuotedQuestion.fromMessage(original.content)
+        return DraftStore.Draft(question.text, RequestRepository.decodePathList(original.imagePaths),
+            RequestRepository.decodePathList(original.documentPaths), quotedExcerpt = question.excerpt)
+    }
+
+    private suspend fun saveSlot(slot: String?) {
+        draftStore.save(slot, input.value, photos.value, documents.value, quotedExcerpt.value)
+    }
+
     private fun editMetaSlot(id: String) = id + "__editing"
     private fun editDraftSlot(id: String, question: String) = id + "__edit__" + question
     private fun branchDraftSlot(id: String, tip: String?) = id + "__path__" + (tip ?: "root")
@@ -125,6 +144,7 @@ internal class SolveDraftCoordinator(
 
     private fun showDraft(draft: DraftStore.Draft?) {
         input.value = draft?.text.orEmpty()
+        quotedExcerpt.value = draft?.quotedExcerpt
         photos.value = draft?.photoPaths.orEmpty().take(CaptureStore.MAX_PHOTOS)
         documents.value = draft?.documentPaths.orEmpty()
         markEdited()
@@ -139,13 +159,12 @@ internal class SolveDraftCoordinator(
                 draftReady.await()
                 val path = conversationRepository.visibleMessages(id)
                 val original = path.firstOrNull { it.id == questionId && it.role == "user" } ?: return@launch
-                draftStore.save(draftSlot, input.value, photos.value, documents.value)
+                saveSlot(draftSlot)
                 // A first edit creates the first fork, so also park a legacy conversation draft by its old tip.
-                draftStore.save(branchDraftSlot(id, path.lastOrNull()?.id), input.value, photos.value, documents.value)
+                saveSlot(branchDraftSlot(id, path.lastOrNull()?.id))
                 val editSlot = editDraftSlot(id, questionId)
-                val draft = draftStore.load(editSlot) ?: DraftStore.Draft(original.content,
-                    RequestRepository.decodePathList(original.imagePaths), RequestRepository.decodePathList(original.documentPaths))
-                draftStore.save(editSlot, draft.text, draft.photoPaths, draft.documentPaths)
+                val draft = draftStore.load(editSlot) ?: originalDraft(original)
+                draftStore.save(editSlot, draft.text, draft.photoPaths, draft.documentPaths, draft.quotedExcerpt)
                 draftStore.save(editMetaSlot(id), questionId, emptyList())
                 editing.value = original
                 draftSlot = editSlot
@@ -184,7 +203,7 @@ internal class SolveDraftCoordinator(
         scope.launch {
             try {
                 draftReady.await()
-                draftStore.save(draftSlot, input.value, photos.value, documents.value)
+                saveSlot(draftSlot)
                 conversationRepository.selectBranch(id, questionId)
                 val next = normalDraftSlot(id)
                 val draft = draftStore.load(next)
@@ -207,7 +226,7 @@ internal class SolveDraftCoordinator(
     }
 
     private fun reserveCurrent() =
-        draftStore.reserveSave(draftSlot, input.value, photos.value, documents.value, selectedMode.value)
+        draftStore.reserveSave(draftSlot, input.value, photos.value, documents.value, selectedMode.value, quotedExcerpt.value)
 
     /** 同步 reserve、异步 persist：乱序落盘也只认最新一次编辑（见 DraftStore）。 */
     fun saveDraft() {
@@ -234,15 +253,21 @@ internal class SolveDraftCoordinator(
         val clearReservation = if (editRevision == revisionAtSend) draftStore.reserveSave(slotAtSend, "", emptyList()) else null
         if (editRevision == revisionAtSend) {
             input.value = ""
+            quotedExcerpt.value = null
             photos.value = emptyList()
             documents.value = emptyList()
+        } else if (quotedExcerpt.value != null) {
+            // Typing is allowed during submit, but changing the quote is not. Keep
+            // the new draft text without carrying the already-sent excerpt forward.
+            quotedExcerpt.value = null
+            saveDraft()
         }
         try {
             val nextSlot = normalDraftSlot(targetId)
             draftSlot = nextSlot
             val unchanged = editRevision == revisionAtSend
             val moveReservation = if (!unchanged && slotAtSend != nextSlot)
-                draftStore.reserveSave(nextSlot, input.value, photos.value, documents.value) else null
+                draftStore.reserveSave(nextSlot, input.value, photos.value, documents.value, quotedExcerpt = quotedExcerpt.value) else null
             val oldSlotReservation = if (!unchanged && slotAtSend != nextSlot) draftStore.reserveSave(slotAtSend, "", emptyList()) else clearReservation
             if (editAtSend != null) {
                 editing.value = null

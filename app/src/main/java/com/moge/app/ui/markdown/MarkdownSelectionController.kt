@@ -134,7 +134,11 @@ internal class MarkdownSelectionController(
             override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
                 menu.add(0, android.R.id.copy, 0, android.R.string.copy)
                     .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
-                menu.add(0, android.R.id.selectAll, 1, android.R.string.selectAll)
+                if (host.onAskAboutSelection != null) {
+                    menu.add(0, R.id.ask_about_selection, 1, R.string.ui_ask_about_selection)
+                        .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+                }
+                menu.add(0, android.R.id.selectAll, 2, android.R.string.selectAll)
                     .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
                 return true
             }
@@ -146,6 +150,7 @@ internal class MarkdownSelectionController(
                         view.onTextContextMenuItem(android.R.id.copy)
                         finish()
                     }
+                    R.id.ask_about_selection -> askAboutSelection()
                     android.R.id.selectAll -> {
                         Selection.setSelection(view.text as Spannable, 0, view.text.length)
                         updateHandles()
@@ -167,6 +172,17 @@ internal class MarkdownSelectionController(
             }
         }, ActionMode.TYPE_FLOATING)
         if (actionMode == null) clear() else updateHandles()
+    }
+
+    internal fun askAboutSelection() {
+        if (!active || host.selection !== this) return
+        val ask = host.onAskAboutSelection
+        val selected = if (ask != null && view.hasSelection()) {
+            selectedMarkdownText(view.text, view.selectionStart, view.selectionEnd,
+                delimitFormulas = true, wholeFormulas = true)
+        } else ""
+        finish()
+        if (selected.isNotBlank()) ask?.invoke(selected)
     }
 
     fun finish() {

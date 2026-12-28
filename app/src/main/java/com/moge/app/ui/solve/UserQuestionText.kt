@@ -50,15 +50,16 @@ internal fun UserQuestionText(
     source: String,
     color: Color = MaterialTheme.colorScheme.onSurface,
     showSourceCopy: Boolean = true,
+    tapLabel: String? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val strings = rememberAppStrings()
     val math = remember(source) { userMathSource(source) }
     if (math == null) {
-        UserTextBody(source, renderMath = false, color, onClick)
+        UserTextBody(source, renderMath = false, color, tapLabel, onClick)
     } else {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            UserTextBody(if (math.incomplete) source else math.renderSource, renderMath = !math.incomplete, color, onClick)
+            UserTextBody(if (math.incomplete) source else math.renderSource, renderMath = !math.incomplete, color, tapLabel, onClick)
             if (showSourceCopy) {
                 val context = LocalContext.current
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -80,7 +81,7 @@ internal fun UserQuestionText(
  * keep the entire equation visible, including unsplittable integral products.
  */
 @Composable
-private fun UserTextBody(source: String, renderMath: Boolean, color: Color, onClick: (() -> Unit)?) {
+private fun UserTextBody(source: String, renderMath: Boolean, color: Color, tapLabel: String?, onClick: (() -> Unit)?) {
     val textColor = color.toArgb()
     val tide = MogeTheme.world == World.Tide && color == MogeTheme.paper.onStickyNote
     val linkColor = if (tide) textColor else MaterialTheme.colorScheme.primary.toArgb()
@@ -95,7 +96,7 @@ private fun UserTextBody(source: String, renderMath: Boolean, color: Color, onCl
     val textScale = bodyTextSize.value / MARKDOWN_TEXT_SIZE_SP
     val fontSizePx = with(density) { if (renderMath) bodyTextSize.toPx() else (style.fontSize * textScale).toPx() }
     val lineHeightPx = with(density) { (style.lineHeight * textScale).toPx() }
-    val editLabel = rememberAppStrings().text(R.string.ui_edit_input_695fa)
+    val editLabel = tapLabel ?: rememberAppStrings().text(R.string.ui_edit_input_695fa)
     val width = if (renderMath) Modifier.fillMaxWidth() else Modifier
     BoxWithConstraints(width.clipToBounds()) {
         val viewportWidthPx = with(density) { maxWidth.roundToPx() }.coerceAtLeast(1)

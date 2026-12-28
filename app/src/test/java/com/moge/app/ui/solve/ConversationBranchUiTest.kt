@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
@@ -15,6 +16,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.moge.app.data.prefs.Appearance
+import com.moge.app.data.prefs.ThemePreferences
+import com.moge.app.data.prefs.ThemeStyle
+import com.moge.app.ui.theme.LocalPaperMotionEnabled
+import com.moge.app.ui.theme.LocalThemePreferences
 import com.moge.app.ui.theme.MogeTheme
 import java.io.File
 import org.junit.Assert.*
@@ -33,6 +38,86 @@ class ConversationBranchUiTest {
     private fun question(id: String, index: Int = 0) = SolveItem.Question(id,
         "请把生成多项式改为 g₁(D)=1+D+D²，并解释各抽头的作用。", emptyList(), "", false,
         versionIds = listOf("q-old", "q-new"), versionIndex = index)
+
+    @Test fun quoteActionFocusesInputWithoutReplacingItsContents() {
+        val state = mutableStateOf(SolveUiState(conversationId = "id", input = "我的追问"))
+        val token = mutableStateOf(0)
+        compose.setContent { MogeTheme {
+            FollowUpBar(state.value, {}, {}, {}, {}, {}, {}, {}, quoteFocusToken = token.value,
+                onClearQuote = { state.value = state.value.copy(quotedExcerpt = null) })
+        } }
+        compose.onNodeWithTag("pending-quote").assertDoesNotExist()
+        compose.runOnIdle {
+            state.value = state.value.copy(quotedExcerpt = "这是选中内容。".repeat(100))
+            token.value++
+        }
+        compose.onNodeWithTag("conversation-input").assertIsFocused()
+        compose.onNodeWithTag("pending-quote").assertIsDisplayed()
+        compose.onNodeWithContentDescription("清除引用").assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithTag("pending-quote").assertDoesNotExist()
+        compose.onNodeWithText("我的追问").assertIsDisplayed()
+    }
+
+    private fun savePreview(view: View?, name: String) {
+        compose.waitForIdle()
+        compose.runOnIdle {
+            val root = requireNotNull(view).rootView
+            val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+            try {
+                root.draw(Canvas(bitmap))
+                val output = File("build/branch-previews/$name.png")
+                output.parentFile?.mkdirs()
+                output.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            } finally { bitmap.recycle() }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-mdpi")
+    fun historyExcerptExpandsWithoutEditingAndComposerQuoteIsIndependent() {
+        var root: View? = null
+        var edit: String? = null
+        val excerpt = "令 \\(u=x^2+1\\)，再用换元法计算积分。"
+        val question = QuotedQuestion("这里为什么可以换元？", excerpt)
+        val style = mutableStateOf(ThemeStyle.DEFAULT)
+        val state = SolveUiState(conversationId = "example", input = "能再举个例子吗？",
+            quotedExcerpt = "把分子看成分母的导数，就能化成标准的对数积分。",
+            items = listOf(
+                SolveItem.Question("q", "如何求这个不定积分？", emptyList(), "", true),
+                SolveItem.Answer("a", AnswerState.COMPLETED, excerpt),
+                SolveItem.Question("q2", question.message(), emptyList(), "", false),
+                SolveItem.Answer("a2", AnswerState.COMPLETED, "把分子看成分母的导数，就能化成标准的对数积分。"),
+            ))
+        compose.setContent {
+            CompositionLocalProvider(LocalThemePreferences provides ThemePreferences(style.value)) {
+                MogeTheme(if (style.value == ThemeStyle.FRAME) Appearance.CHALK else Appearance.PAPER) {
+                    CompositionLocalProvider(LocalPaperMotionEnabled provides false) {
+                        root = LocalView.current
+                        ConversationScaffold("换元积分法", null, {}, footer = {
+                            FollowUpBar(state, {}, {}, {}, {}, {}, {}, {})
+                        }) { padding ->
+                            SolveList(state, {}, {}, { _, _ -> }, {}, {}, contentPadding = padding, onEdit = { edit = it })
+                        }
+                    }
+                }
+            }
+        }
+        for (theme in listOf(ThemeStyle.DEFAULT, ThemeStyle.PLAIN_PAPER, ThemeStyle.FRAME, ThemeStyle.INDIGO)) {
+            compose.runOnIdle { style.value = theme }
+            compose.onNodeWithTag("history-quote", useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithTag("pending-quote").assertIsDisplayed()
+            savePreview(root, "quote-$theme")
+        }
+        compose.onNodeWithTag("quote-formula", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("history-quote", useUnmergedTree = true).performTouchInput { click() }
+        compose.onNodeWithTag("quote-formula", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("history-quote", useUnmergedTree = true).performTouchInput { click() }
+        compose.onNodeWithTag("quote-formula", useUnmergedTree = true).assertIsDisplayed()
+        compose.runOnIdle { assertNull(edit) }
+        compose.onNodeWithTag("pending-quote").assertIsDisplayed()
+        compose.onNodeWithText(question.text).performClick()
+        compose.runOnIdle { assertEquals("q2", edit) }
+    }
 
     @Test fun questionTapEditsAndVersionArrowsRespectBounds() {
         val item = mutableStateOf(question("q-old"))
@@ -137,17 +222,7 @@ class ConversationBranchUiTest {
         val versions = compose.onNodeWithTag("question-versions").fetchSemanticsNode().boundsInRoot
         val footer = compose.onNodeWithTag("conversation-composer").fetchSemanticsNode().boundsInRoot
         assertTrue("Version controls must stay above the composer", versions.bottom <= footer.top)
-        compose.waitForIdle()
-        compose.runOnIdle {
-            val root = requireNotNull(view).rootView
-            val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
-            try {
-                root.draw(Canvas(bitmap))
-                val output = File("build/branch-previews/$name.png")
-                output.parentFile?.mkdirs()
-                output.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            } finally { bitmap.recycle() }
-        }
+        savePreview(view, name)
         compose.onNodeWithContentDescription("取消修改").performClick()
         assertTrue(canceled)
     }

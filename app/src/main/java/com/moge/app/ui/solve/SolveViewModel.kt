@@ -78,6 +78,7 @@ data class SolveUiState(
     val modeSelectable: Boolean = conversationId == null,
     /** Input and mode restoration must finish before either can be submitted. */
     val draftLoaded: Boolean = true,
+    val quotedExcerpt: String? = null,
     val exportPaper: ExportPaperPreferences = ExportPaperPreferences(),
 ) {
     val canSend: Boolean
@@ -197,8 +198,9 @@ class SolveViewModel @Inject constructor(
             if (state.conversationId == null) state.copy(conversationMode = mode) else state
         }.combine(drafts.importingPhotos) { state, importing -> state.copy(importingPhotos = importing,
             modeSelectable = state.modeSelectable && !importing) }
+            .combine(drafts.quotedExcerpt) { state, quote -> state.copy(quotedExcerpt = quote) }
             .combine(drafts.editing) { state, original -> state.copy(editingQuestionId = original?.id,
-                editChanged = original == null || state.input.trim() != original.content.trim() ||
+                editChanged = original == null || QuotedQuestion(state.input.trim(), state.quotedExcerpt).message() != original.content.trim() ||
                     state.photos != RequestRepository.decodePathList(original.imagePaths) ||
                     state.documentPaths != RequestRepository.decodePathList(original.documentPaths)) }
             .combine(drafts.switchingBranch) { state, switching -> state.copy(switchingBranch = switching) }
@@ -230,6 +232,9 @@ class SolveViewModel @Inject constructor(
     }
 
     fun onInputChange(text: String) = drafts.onInputChange(text)
+
+    fun quoteExcerpt(excerpt: String): Boolean = drafts.quote(excerpt)
+    fun clearQuote() { drafts.quote(null) }
 
     /** The inline editor owns focus; this callback only persists to the current conversation. */
     suspend fun renameTitle(title: String): Boolean {
@@ -305,12 +310,13 @@ class SolveViewModel @Inject constructor(
     fun send() {
         if (!drafts.draftLoaded.value || drafts.importingPhotos.value || drafts.switchingBranch.value) return
         val original = drafts.editing.value
-        if (original != null && drafts.input.value.trim() == original.content.trim() &&
-            drafts.photos.value == RequestRepository.decodePathList(original.imagePaths) &&
-            drafts.documents.value == RequestRepository.decodePathList(original.documentPaths)) return
-        val text = drafts.input.value.trim()
+        val input = drafts.input.value.trim()
         val pics = drafts.photos.value
-        if (text.isEmpty() && pics.isEmpty() && drafts.documents.value.isEmpty()) return
+        if (input.isEmpty() && pics.isEmpty() && drafts.documents.value.isEmpty()) return
+        val text = QuotedQuestion(input, drafts.quotedExcerpt.value).message()
+        if (original != null && text == original.content.trim() &&
+            pics == RequestRepository.decodePathList(original.imagePaths) &&
+            drafts.documents.value == RequestRepository.decodePathList(original.documentPaths)) return
         submit(text, pics, mode = null, consumesInput = true)
     }
 

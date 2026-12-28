@@ -1,0 +1,26 @@
+<resources>
+    <string name="study_stats_title">學習與用量統計</string>
+    <string name="study_week">近 7 天</string>
+    <string name="study_month">近 30 天</string>
+    <string name="study_all">全部</string>
+    <string name="study_solved">解題數</string>
+    <string name="study_chats">對話數</string>
+    <string name="study_streak">連續活躍天數</string>
+    <string name="study_active">活躍天數</string>
+    <string name="study_subjects">科目與分類</string>
+    <string name="study_model_title">模型用量</string>
+    <string name="study_unknown_model">未記錄模型</string>
+    <string name="study_uncategorized">未分類</string>
+    <string name="study_calls">%1$s 次呼叫</string>
+    <string name="study_input">輸入 Token</string>
+    <string name="study_output">輸出 Token</string>
+    <string name="study_latency">平均回答耗時</string>
+    <string name="study_rate">輸出速率</string>
+    <string name="study_seconds">%1$s 秒</string>
+    <string name="study_empty">這段時間還沒有學習紀錄</string>
+    <string name="study_failed">無法讀取學習紀錄</string>
+    <string name="study_retry">重新載入</string>
+    <string name="study_limited">≥ 表示僅統計到部分用量，— 表示沒有可用資料。</string>
+    <string name="study_basis">僅統計本機保留的歷史。同一題目或對話的追問不重複計數。</string>
+    <string name="study_loading">正在統計…</string>
+</resources>

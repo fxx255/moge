@@ -1,6 +1,7 @@
 package com.moge.app.runtime
 
 import android.content.Context
+import android.net.Uri
 import android.util.AtomicFile
 import com.moge.app.domain.ConversationMode
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -36,11 +37,11 @@ import javax.inject.Singleton
  */
 @Singleton
 open class DraftStore @Inject constructor(
-    @ApplicationContext private val context: Context,
+    @param:ApplicationContext private val context: Context,
 ) {
     /** 一条草稿。[photoPaths] 是已固定在私有持久目录里的绝对路径。 */
     data class Draft(val text: String, val photoPaths: List<String>, val documentPaths: List<String> = emptyList(),
-        val conversationMode: ConversationMode = ConversationMode.SOLVE)
+        val conversationMode: ConversationMode = ConversationMode.SOLVE, val quotedExcerpt: String? = null)
 
     /**
      * [reserveSave] 返回的句柄。只有当它仍是该会话**最新** revision 时，
@@ -69,7 +70,8 @@ open class DraftStore @Inject constructor(
     private fun dir(): File = File(context.filesDir, "drafts").apply { mkdirs() }
 
     private fun fileFor(conversationId: String?): File {
-        val name = (conversationId ?: NEW_CONVERSATION_KEY).replace(Regex("[^A-Za-z0-9_-]"), "_")
+        // Preserve UUID filenames, but never alias distinct branch tips (e.g. 左 / 右) to "_".
+        val name = Uri.encode(conversationId ?: NEW_CONVERSATION_KEY)
         return File(dir(), "draft_$name.txt")
     }
 
@@ -87,10 +89,11 @@ open class DraftStore @Inject constructor(
      * 保存草稿；内容为空即删除。便捷写法：
      * 内部就是"同步 reserve → 同锁内 persist"，失败时异常向上传播、磁盘保旧。
      */
-    suspend fun save(conversationId: String?, text: String, photoPaths: List<String>, documentPaths: List<String> = emptyList()) =
+    suspend fun save(conversationId: String?, text: String, photoPaths: List<String>, documentPaths: List<String> = emptyList(),
+        quotedExcerpt: String? = null) =
         withContext(Dispatchers.IO) {
             withLock(conversationId) { state ->
-                val revision = reserveLocked(state, text, photoPaths + documentPaths.map { DOCUMENT_PREFIX + it })
+                val revision = reserveLocked(state, text, draftEntries(photoPaths, documentPaths, quotedExcerpt))
                 persistReservedLocked(conversationId, state, revision)
             }
         }
@@ -113,10 +116,10 @@ open class DraftStore @Inject constructor(
 
     /** Removing history also removes its edit and branch draft slots; shared files stay intact. */
     suspend fun clearConversation(conversationId: String) = withContext(Dispatchers.IO) {
-        val safeId = conversationId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        val safeId = Uri.encode(conversationId)
         val prefix = "draft_" + safeId + "__"
         val diskKeys = dir().listFiles().orEmpty().filter { it.name.startsWith(prefix) }.map {
-            it.name.removePrefix("draft_").substringBefore(".txt")
+            Uri.decode(it.name.removePrefix("draft_").substringBeforeLast(".txt"))
         }
         val keys = states.keys.filter { it.startsWith(conversationId + "__") } + diskKeys + conversationId
         keys.distinct().forEach { clear(it) }
@@ -137,12 +140,13 @@ open class DraftStore @Inject constructor(
         baselineText: String?,
         baselinePhotos: List<String> = emptyList(),
         baselineDocuments: List<String> = emptyList(),
+        baselineQuote: String? = null,
     ): Boolean = withContext(Dispatchers.IO) {
         withLock(conversationId) { state ->
             if (baselineText == null) return@withLock false
             val current = loadLocked(conversationId, state)
             if (current != null) {
-                val textChanged = current.text != baselineText
+                val textChanged = current.text != baselineText || current.quotedExcerpt != baselineQuote
                 val photosChanged = current.photoPaths != baselinePhotos
                 if (textChanged || photosChanged || current.documentPaths != baselineDocuments) return@withLock false
             }
@@ -164,11 +168,11 @@ open class DraftStore @Inject constructor(
      * 同一会话更新的 reserve 会让更早的 reservation 过期（[persist] 只认最新）。
      */
     fun reserveSave(conversationId: String?, text: String, photoPaths: List<String>, documentPaths: List<String> = emptyList(),
-        conversationMode: ConversationMode = ConversationMode.SOLVE): Reservation =
+        conversationMode: ConversationMode = ConversationMode.SOLVE, quotedExcerpt: String? = null): Reservation =
         withLock(conversationId) { state ->
             // Only the unsent new-page draft needs a mode; saved conversations own it in Room.
             val modeMarker = if (conversationId == null && conversationMode == ConversationMode.CHAT) listOf(CHAT_MODE_MARKER) else emptyList()
-            val revision = reserveLocked(state, text, photoPaths + documentPaths.map { DOCUMENT_PREFIX + it } + modeMarker)
+            val revision = reserveLocked(state, text, draftEntries(photoPaths, documentPaths, quotedExcerpt) + modeMarker)
             Reservation(conversationId, revision)
         }
 
@@ -195,7 +199,7 @@ open class DraftStore @Inject constructor(
         files.filter { it.name.startsWith("draft_") }.forEach { file ->
             result += file.readText(Charsets.UTF_8).split(DRAFT_SEPARATOR).drop(1)
         }
-        result.filter { it.isNotBlank() && it != CHAT_MODE_MARKER }.map { it.removePrefix(DOCUMENT_PREFIX) }.toSet()
+        result.filter(::isAttachmentEntry).map { it.removePrefix(DOCUMENT_PREFIX) }.toSet()
     }
 
     // ── 内部实现：每键串行 + revision + AtomicFile 原子写 ──
@@ -208,7 +212,7 @@ open class DraftStore @Inject constructor(
     /** 仅在已持有该键锁时调用：登记最新 pending 并分配下一个 revision。 */
     private fun reserveLocked(state: KeyState, text: String, photoPaths: List<String>): Long {
         val revision = ++state.lastRevision
-        state.pending = Pending(revision, text, photoPaths.toList())
+        state.pending = Pending(revision, text.replace('\u0000', '\uFFFD'), photoPaths.toList())
         return revision
     }
 
@@ -230,12 +234,25 @@ open class DraftStore @Inject constructor(
     }
 
     /** 空草稿读成 null；只剔除空串段（格式噪声），**不**剔除已不存在的文件引用。 */
+    // Keep existing drafts readable. A quote is metadata, never a file path; drafts
+    // and pending reservations use the same encoding so restoring cannot race a write.
+    private fun draftEntries(photos: List<String>, documents: List<String>, quote: String?) = buildList {
+        addAll(photos)
+        documents.forEach { add(DOCUMENT_PREFIX + it) }
+        if (!quote.isNullOrBlank()) add(QUOTE_PREFIX + quote.replace('\u0000', '\uFFFD'))
+    }
+
+    private fun isAttachmentEntry(value: String) =
+        value.isNotBlank() && value != CHAT_MODE_MARKER && !value.startsWith(QUOTE_PREFIX)
+
     private fun normalize(text: String, photoPaths: List<String>): Draft? {
         val mode = if (CHAT_MODE_MARKER in photoPaths) ConversationMode.CHAT else ConversationMode.SOLVE
-        val paths = photoPaths.filter { it.isNotBlank() && it != CHAT_MODE_MARKER }
+        val paths = photoPaths.filter(::isAttachmentEntry)
+        val quote = photoPaths.firstOrNull { it.startsWith(QUOTE_PREFIX) }?.removePrefix(QUOTE_PREFIX)?.takeIf { it.isNotBlank() }
         val photos = paths.filterNot { it.startsWith(DOCUMENT_PREFIX) }
         val documents = paths.filter { it.startsWith(DOCUMENT_PREFIX) }.map { it.removePrefix(DOCUMENT_PREFIX) }
-        return if (text.isEmpty() && paths.isEmpty() && mode == ConversationMode.SOLVE) null else Draft(text, photos, documents, mode)
+        return if (text.isEmpty() && paths.isEmpty() && mode == ConversationMode.SOLVE && quote == null) null
+        else Draft(text, photos, documents, mode, quote)
     }
 
     /**
@@ -395,6 +412,7 @@ open class DraftStore @Inject constructor(
         const val ATTACHMENTS_DIR = "attachments"
 
         private const val DOCUMENT_PREFIX = "document:"
+        private const val QUOTE_PREFIX = "quote:"
         private const val CHAT_MODE_MARKER = "mode:CHAT"
         private const val DRAFT_SEPARATOR = "\u0000"
     }

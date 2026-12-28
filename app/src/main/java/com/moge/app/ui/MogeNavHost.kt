@@ -44,6 +44,7 @@ object Routes {
     const val NOTEBOOK_ROUTE = "notebook?$ARG_NOTEBOOK_ENTRY_ID={$ARG_NOTEBOOK_ENTRY_ID}"
     const val HISTORY = "history"
     const val SETTINGS = "settings"
+    const val STUDY_STATS = "study-stats"
     const val ARG_CONVERSATION_ID = "conversationId"
     /** Explicit mode when opening a new page; also retained after an inline mode switch. */
     const val ARG_DRAFT_MODE = "draftConversationMode"
@@ -157,6 +158,7 @@ fun MogeNavHost(
                     navArgument(Routes.ARG_NOTEBOOK_ENTRY_ID) { type = NavType.StringType; nullable = true; defaultValue = null },
                 )) { }
                 composable(Routes.SETTINGS) { }
+                composable(Routes.STUDY_STATS) { }
                 composable(Routes.SOLVE, arguments = listOf(
                     navArgument(Routes.ARG_CONVERSATION_ID) { type = NavType.StringType; nullable = true; defaultValue = null },
                     navArgument(Routes.ARG_CAPTURE) { type = NavType.StringType; nullable = true; defaultValue = null },
@@ -196,8 +198,10 @@ fun MogeNavHost(
                     }
                 }
                 Routes.SETTINGS -> {
-                    SettingsScreen(onBack = back, onOpenNotebook = { openNotebook(null) })
+                    SettingsScreen(onBack = back, onOpenNotebook = { openNotebook(null) },
+                        onOpenStudyStats = { ordinary(Routes.STUDY_STATS) })
                 }
+                Routes.STUDY_STATS -> com.moge.app.ui.settings.StudyStatsScreen(onBack = back)
                 Routes.SOLVE -> {
                     val vm: SolveViewModel = hiltViewModel(entry)
                     LaunchedEffect(entry, vm) { relayCaptureResults(entry.savedStateHandle, vm::onCaptureResult) }
