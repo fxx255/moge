@@ -2,13 +2,12 @@ package com.moge.app.runtime
 
 import android.util.Log
 import com.moge.app.data.credential.AiCredentialStore
+import com.moge.app.data.db.ConversationBranches
 import com.moge.app.data.db.ConversationDao
 import com.moge.app.data.db.RequestEntity
 import com.moge.app.data.db.RequestRepository
-import com.moge.app.data.db.ConversationBranches
-import com.moge.app.data.llm.CONTINUATION_ECHO_CHARS
+import com.moge.app.data.llm.AnswerUsage
 import com.moge.app.data.llm.ChatMessage
-import com.moge.app.data.llm.ConversationResponse
 import com.moge.app.data.llm.GenerationDiagnostics
 import com.moge.app.data.llm.GenerationTimer
 import com.moge.app.data.llm.ModelClient
@@ -17,24 +16,15 @@ import com.moge.app.data.llm.MonotonicClock
 import com.moge.app.data.llm.RequestPolicy
 import com.moge.app.data.llm.RequestSnapshot
 import com.moge.app.data.llm.SnapshotCodec
-import com.moge.app.data.llm.StreamEvent
-import com.moge.app.data.llm.UsageSample
-import com.moge.app.data.llm.AnswerUsage
-import com.moge.app.data.llm.AnswerUsageCodec
-import com.moge.app.data.llm.mergeContinuation
-import com.moge.app.data.llm.offsetFigureAnchors
-import com.moge.app.data.llm.localizeFigureAnchors
-import com.moge.app.data.llm.polishTruncatedTail
-import com.moge.app.data.llm.shouldContinueGeneration
-import com.moge.app.data.parse.IncrementalReplyDecoder
 import com.moge.app.data.parse.ParsedReply
-import com.moge.app.data.parse.ReplyFigure
-import com.moge.app.data.parse.findFigureAnchors
-import com.moge.app.data.parse.orderedFigures
+import com.moge.app.domain.ConversationMode
 import com.moge.app.domain.FailureKind
 import com.moge.app.domain.RequestStatus
 import com.moge.app.domain.SolveMode
-import com.moge.app.domain.ConversationMode
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -43,23 +33,16 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.util.UUID
-import java.util.concurrent.atomic.AtomicBoolean
-import javax.inject.Inject
-import javax.inject.Singleton
-
 
 /**
  * 应用级生成管理器。
@@ -431,9 +414,7 @@ class GenerationManager @Inject constructor(
             // 不是当前 owner（已被新一轮顶掉）⇒ 连 ActiveState 都不许碰。
             if (this.owner !== owner) return
             this.owner = null
-            _active.update {
-                if (it.requestId == owner.requestId && it.attemptId == owner.attemptId) ActiveState() else it
-            }
+            _active.updateForAttempt(owner.requestId, owner.attemptId) { ActiveState() }
         }
     }
 
@@ -455,9 +436,6 @@ class GenerationManager @Inject constructor(
     private val startupMutex = Mutex()
     @Volatile
     private var startupDone = false
-
-    /** 部分正文节流落盘间隔：500–1000ms 之间，避免每 token 写库。 */
-    private val partialFlushIntervalMs = PARTIAL_FLUSH_INTERVAL_MS
 
     /**
      * 启动时调用一次：把**确实遗留**的在途请求转成中断。
@@ -504,9 +482,7 @@ class GenerationManager @Inject constructor(
                 )
             }
         }
-        _active.update {
-            if (it.requestId == requestId && it.attemptId == record.attemptId) ActiveState() else it
-        }
+        _active.updateForAttempt(requestId, record.attemptId) { ActiveState() }
         clearOwner(requestId, record.attemptId)
     }
 
@@ -1031,9 +1007,7 @@ class GenerationManager @Inject constructor(
 
     /** UI 状态更新一律带 (requestId, attemptId) 双身份围栏，绝不串轮。 */
     private fun updateActive(owner: TaskOwner, mutate: (ActiveState) -> ActiveState) {
-        _active.update {
-            if (it.requestId == owner.requestId && it.attemptId == owner.attemptId) mutate(it) else it
-        }
+        _active.updateForAttempt(owner.requestId, owner.attemptId, mutate)
     }
 
     private suspend fun emitFailed(
@@ -1184,339 +1158,18 @@ class GenerationManager @Inject constructor(
         val conversationId = record?.conversationId ?: request.conversationId
         val answerMessageId = record?.answerMessageId ?: request.answerMessageId
         val timer = owner.timer
-        // 每个 HTTP 轮次一个解码器：续写/恢复是不同的请求体，正文要分别累积再合并。
-        var partial = request.continuationText
-        val retainedAnswer = record?.partialAnswer?.takeIf { partial.isNotBlank() }.orEmpty()
-        var finalAnswer = retainedAnswer
-        var extraRequests = 0
-        var confirmedText = request.continuationText
-        val response = ConversationResponse(request.policy?.conversationMode ?: ConversationMode.SOLVE)
-        val decoder = response.streamDecoder()
-        val answerDecoder = IncrementalReplyDecoder("answer")
-        var lastFlushAt = 0L
-
-        // ── usage 归集 ──
-        // **每个真实 HTTP 调用**上报一次：首轮 + 续写 + 自纠正 + 恢复 + 流式不支持回退。
-        // 同一请求内的累计块只取最终值（由 UsageAccumulator 保证），绝不累加。
-        // 取不到就是「未知」，不冒充 0。
-        //
-        // totalHttpCalls 就是真实 HTTP 调用总数（含没上报 usage 的那些），
-        // 不再用循环轮数冒充 —— 恢复请求与流式不支持回退都不发生在续写循环里，
-        // 按轮数统计会整个漏掉。
-        var callsWithUsage = 0
-        var callsWithoutUsage = 0
-        var answerUsage = (request.preparationUsage ?: AnswerUsage()).let {
-            it.copy(priorUsageUnknown = it.priorUsageUnknown || request.continuationText.isNotBlank())
-        }
-        val collectUsage: (UsageSample?) -> Unit = { sample ->
-            answerUsage = answerUsage.plus(sample)
-            if (sample == null) {
-                callsWithoutUsage++
-            } else {
-                callsWithUsage++
-            }
-            // 逐次留痕：失败/缺失也计一次，进入"样本不可得"而不是被丢掉。
-            diagnostics.recordHttpUsage(request.usageGroupKey, sample)
-        }
-        /** 真实 HTTP 调用总数。 */
-        fun totalHttpCalls(): Int = callsWithUsage + callsWithoutUsage
-        /** 除首轮之外的实际 HTTP 请求数。 */
-        fun extraHttpCalls(): Int = (totalHttpCalls() - 1).coerceAtLeast(0)
-
+        val persistence = GenerationPersistenceBridge(
+            requestRepository, monotonicClock, requestId, request, record?.partialAnswer, answerMessageId,
+        )
+        val projection = GenerationStatusProjection(_active, _events, requestId, request)
+        val runner = GenerationAttemptRunner(
+            modelClient, diagnostics, figureCompleter, finalizer, timer, requestId, request, persistence, projection,
+        ) { diagnosticObserver?.invoke(it) }
         // 在途期间持有前台服务保护；按 requestId 持有令牌，结束/异常都会释放。
         val ownsToken = guardToken == null
         val token = guardToken ?: guard.acquire(requestId, request.conversationId)
         try {
-            if (request.continuationText.isNotEmpty()) updateActive(owner) { it.copy(partialText = confirmedText) }
-            _events.emit(
-                GenerationEvent.Started(
-                    requestId = requestId,
-                    attemptId = request.attemptId,
-                    conversationId = request.conversationId,
-                    answerMessageId = request.answerMessageId,
-                ),
-            )
-            // 必须先拿到 RUNNING 才发网络：返回 false 说明这一轮已经终态或 attempt 已过期
-            // （迟到的旧协程），此时绝不能再请求模型 —— 那会为一个已结束的请求付费。
-            if (!requestRepository.markRunning(requestId, request.attemptId)) {
-                throw CancellationException("这一轮已不是活动请求（attempt 过期或已终态）")
-            }
-            // The preparation phase is finished even if the model has not sent answer text yet.
-            updateActive(owner) { it.copy(phase = RequestStatus.RUNNING) }
-
-            var firstRound = true
-            var barrenRounds = 0
-            var lastResult: ParsedReply? = null
-            // 标题与学科取**首个**给出的轮次：续写轮的模型只看到尾部，判断不如首轮可靠。
-            var conversationTitle: String? = null
-            var shouldStop = false
-            // 图表跨轮累积：只用最后一轮的 plots 会丢掉前面轮次已产出的图，
-            // 表现为正文写着「见下图」而图整个消失。
-            // Interrupted figure specs are not persisted; reserve their slots so fresh figures
-            // cannot silently replace an earlier figure referenced by the saved prefix.
-            val prefixFigureCount = if (response.mode == ConversationMode.CHAT) 0 else {
-                (findFigureAnchors(retainedAnswer) + findFigureAnchors(request.continuationText))
-                    .mapNotNull { it.number }.maxOrNull()?.coerceIn(0, 512) ?: 0
-            }
-            val accumulatedFigures = MutableList<ReplyFigure>(prefixFigureCount) { ReplyFigure.Missing }
-
-            while (!shouldStop) {
-                val resuming = firstRound && request.continuationText.isNotBlank()
-                val history = if (firstRound && !resuming) {
-                    request.history
-                } else {
-                    val base = if (request.continuationText.isNotBlank() && request.imageBase64s.isNotEmpty()) {
-                        val questionIndex = request.history.indexOfLast { it.role == "user" }
-                        request.history.mapIndexed { index, message ->
-                            if (index == questionIndex) message.copy(imageBase64s = request.imageBase64s) else message
-                        }
-                    } else request.history
-                    base +
-                        ChatMessage("assistant", confirmedText.takeLast(CONTINUATION_ECHO_CHARS)) +
-                        ChatMessage("user", response.continuationInstruction)
-                }
-                decoder.reset()
-                answerDecoder.reset()
-                extraRequests++
-                val roundText = StringBuilder()
-                val reply = modelClient.chatStreaming(
-                    messages = history,
-                    solveMode = request.solveMode,
-                    imageBase64s = if (firstRound && !resuming) request.imageBase64s else emptyList(),
-                    webSearchEnabled = request.webSearchEnabled && firstRound,
-                    forceWebSearch = request.forceWebSearch && firstRound,
-                    // 这一轮 HTTP 调用的 usage：成功/失败/缺失都要计数。
-                    onUsage = collectUsage,
-                    // 整轮（含恢复/续写）沿用同一份不可变配置，不重读活动档案。
-                    policy = request.policy,
-                ) { event ->
-                    when (event) {
-                        is StreamEvent.ReasoningDelta -> {
-                            timer.markReasoning()
-                            // 推理走独立事件，**永不**写入正文 —— 只有推理没有答案时
-                            // 最终是可恢复失败，绝不把推理链当成用户答案。
-                            _active.update {
-                                // 双身份围栏：requestId **和** attemptId 都要匹配。
-                                if (it.requestId == requestId && it.attemptId == request.attemptId) {
-                                    it.copy(reasoning = it.reasoning + event.text)
-                                } else {
-                                    it
-                                }
-                            }
-                            _events.emit(
-                                GenerationEvent.Reasoning(
-                                    requestId = requestId,
-                                    attemptId = request.attemptId,
-                                    conversationId = request.conversationId,
-                                    text = event.text,
-                                ),
-                            )
-                        }
-                        is StreamEvent.AnswerDelta -> {
-                            timer.markAnswerByte()
-                            if (response.mode == ConversationMode.SOLVE) answerDecoder.append(event.text)
-                            val opening = if (firstRound && finalAnswer.isEmpty() && answerDecoder.valueComplete) {
-                                answerDecoder.text.trim()
-                            } else ""
-                            if (opening.isNotEmpty()) {
-                                finalAnswer = opening
-                                updateActive(owner) { it.copy(finalAnswer = finalAnswer) }
-                            }
-                            // 只推**解码出的可见正文**：外层 JSON、plan_actions、
-                            // plots、diagrams、控制标记都不会露给用户。
-                            val delta = decoder.append(event.text)
-                            if (delta.isNotEmpty()) {
-                                timer.markVisibleText()
-                                roundText.append(delta)
-                                partial = if (request.continuationText.isNotEmpty()) {
-                                    mergeContinuation(confirmedText, roundText.toString())
-                                } else confirmedText + roundText
-                                // 可重放状态：页面重新订阅后立刻能看到当前正文。
-                                _active.update {
-                                    if (it.requestId == requestId && it.attemptId == request.attemptId) {
-                                        it.copy(partialText = partial, answerStarted = true)
-                                    } else {
-                                        it
-                                    }
-                                }
-                                _events.emit(
-                                    GenerationEvent.AnswerDelta(
-                                        requestId = requestId,
-                                        attemptId = request.attemptId,
-                                        conversationId = request.conversationId,
-                                        text = delta,
-                                        accumulated = partial,
-                                    ),
-                                )
-                            }
-                            // 简明答案可能先于讲解独立到达，需要立即保存一次。
-                            val now = monotonicClock.nanoTime() / 1_000_000
-                            if (opening.isNotEmpty() || (delta.isNotEmpty() && now - lastFlushAt >= partialFlushIntervalMs)) {
-                                lastFlushAt = now
-                                requestRepository.savePartial(requestId, request.attemptId, partial, partialAnswer = finalAnswer)
-                            }
-                        }
-                        StreamEvent.AnswerReset -> {
-                            decoder.reset()
-                            answerDecoder.reset()
-                            val clearedOpening = firstRound && finalAnswer != retainedAnswer
-                            if (clearedOpening) finalAnswer = retainedAnswer
-                            roundText.setLength(0)
-                            partial = confirmedText
-                            updateActive(owner) { it.copy(partialText = partial, answerStarted = false, finalAnswer = finalAnswer) }
-                            if (clearedOpening) {
-                                requestRepository.savePartial(requestId, request.attemptId, partial, partialAnswer = finalAnswer)
-                            }
-                        }
-                    }
-                }
-
-                lastResult = reply
-                val streamedReply = decoder.finish()
-                var part = response.reconcile(streamedReply, reply.reply)
-                if (response.mode == ConversationMode.SOLVE) part = localizeFigureAnchors(part, reply.orderedFigures().size)
-                // 续写轮里模型不知道前面已画过几张图，锚点通常从 1 重新编号：
-                // 按已累积数量平移，保证 [[FIGURE:n]] 始终指向合并列表里的正确下标。
-                if (accumulatedFigures.isNotEmpty()) {
-                    part = offsetFigureAnchors(part, accumulatedFigures.size)
-                }
-
-                // A model can spend time reasoning and still return only
-                // "见上" (or an empty reply). Neither is a completed answer.
-                // Clear the transient placeholder before the existing failure
-                // path stores partial text, so the user gets a retry entry
-                // instead of a successful empty/placeholder bubble.
-                if (part.isBlank() && (confirmedText.isBlank() || resuming) && reply.orderedFigures().isEmpty()) {
-                    partial = confirmedText
-                    throw ModelException(
-                        ModelException.Kind.INVALID_RESPONSE,
-                        "模型未返回有效正文，请重试",
-                    )
-                }
-
-                // **保留全部合并正文**：续写必须在前文基础上追加，
-                // 绝不能只留最后一轮（那会把用户已经看到的长正文整段抹掉）。
-                if (conversationTitle == null) conversationTitle = reply.conversationTitle
-                if (firstRound && retainedAnswer.isEmpty()) {
-                    finalAnswer = offsetFigureAnchors(
-                        localizeFigureAnchors(reply.finalAnswer, reply.orderedFigures().size), accumulatedFigures.size)
-                }
-                val previousLength = confirmedText.length
-                confirmedText = mergeContinuation(confirmedText, part)
-                partial = confirmedText
-                // 按轮序累积所有图的槽位（含失败槽位），失败槽位同样占号，
-                // 否则后面 [[FIGURE:n]] 的指向会整体错位。
-                accumulatedFigures += reply.orderedFigures()
-                val hitLimit = reply.truncated
-                // Count newly retained content, not replayed source length. Even a
-                // short productive round may have hit the provider's output limit.
-                val madeProgress = confirmedText.length > previousLength || reply.orderedFigures().isNotEmpty()
-                barrenRounds = if (madeProgress) 0 else barrenRounds + 1
-                shouldStop = !shouldContinueGeneration(
-                    truncated = hitLimit,
-                    barrenRounds = barrenRounds,
-                )
-                firstRound = false
-            }
-
-            // 收尾：正文与请求状态**原子提交**。
-            val result = lastResult?.copy(conversationTitle = conversationTitle, finalAnswer = finalAnswer)
-                ?: throw ModelException(
-                    ModelException.Kind.INVALID_RESPONSE,
-                    "模型没有返回任何内容",
-                )
-            // 截断收尾时做修饰并明示（作用于整篇而不是最后一段）。
-            val finalText = if (result.truncated) polishTruncatedTail(confirmedText) else confirmedText
-            // 已被取消（或被新旧轮抢占）的协程不得宣称成功：忽略取消的慢网络
-            // 走到这里会把已经取消的一轮写成 COMPLETED。
-            //
-            // 这是**第二道**防线：DAO 的 attempt + 终态条件本来就会挡住迟到写入，
-            // 但"取消后不得宣称成功"不该只靠存储层的条件成立。
-            val currentJob = currentCoroutineContext()[Job] ?: return@runGeneration
-            if (!currentJob.isActive) {
-                throw CancellationException("提交最终结果前这一轮已被取消")
-            }
-            val imagePaths = figureCompleter.complete(
-                finalText, finalAnswer, accumulatedFigures,
-                if (response.mode == ConversationMode.SOLVE) FigureCompletionContext(
-                    request.history, request.imageBase64s, request.solveMode, request.policy, collectUsage,
-                ) else null,
-            )
-            // ── 绘图 + 学科归档 + 最终持久化，全部在管理器内完成 ──
-            // 页面此时可能已经销毁；这些工作与页面无关，所以切页回来图还在。
-            //
-            // 刻意**不**放在 NonCancellable 里：绘图可能很慢，用户取消期间若不让它
-            // 收到取消，后面的事务提交就会把一个已取消的轮写成 COMPLETED。
-            // 事务提交本身的原子性由 DAO 的单条 @Transaction 保证。
-            val renderResult = finalizer.finalizeTurn(
-                requestId = requestId,
-                attemptId = request.attemptId,
-                answerMessageId = request.answerMessageId,
-                mergedText = finalText,
-                figures = accumulatedFigures,
-                result = result,
-                modelLabel = request.modelLabel,
-                durationMs = timer.elapsedMs(),
-                usageJson = AnswerUsageCodec.encode(answerUsage),
-                preparedFigurePaths = imagePaths,
-            )
-            // 绘图期间的取消必须在提交终态之前被看到。
-            if (!currentJob.isActive) {
-                throw CancellationException("提交最终结果前这一轮已被取消")
-            }
-            // 保存失败必须上报，不能假成功：库里可能仍是 RUNNING 而没有正文。
-            if (!renderResult.saved) {
-                throw ModelException(
-                    ModelException.Kind.INVALID_RESPONSE,
-                    "回答没能保存到本地，请重试",
-                )
-            }
-            // Stop only after text, figures and answer metadata have committed.
-            timer.markCompleted()
-            withContext(NonCancellable) {
-                runCatching { requestRepository.saveCompletedDuration(requestId, request.attemptId, answerMessageId,
-                    timer.snapshot().completedMs ?: 0L) }
-                    .onFailure { Log.w(TAG, "完成用时补写失败", it) }
-            }
-            updateActive(owner) {
-                it.copy(partialText = finalText, phase = RequestStatus.COMPLETED)
-            }
-            diagnostics.record(
-                GenerationDiagnostics.Entry(
-                    requestId = requestId,
-                    // 归集键用**安全端点身份 + 模型 + 协议**：只按模型名会把
-                    // 「同一模型名挂在两个供应商」的样本混在一起算命中率。
-                    modelKey = request.usageGroupKey,
-                    protocol = request.protocol,
-                    timings = timer.snapshot(),
-                    extraRequests = extraHttpCalls(),
-                    outcome = "COMPLETED",
-                ),
-            )
-            // 每个真实 HTTP 调用都要留痕（含没上报 usage 的那些）。
-            diagnosticObserver?.invoke(
-                GenerationDiagnostic(
-                    requestId = requestId,
-                    protocol = request.protocol,
-                    usageGroupKey = request.usageGroupKey,
-                    httpCalls = totalHttpCalls(),
-                    callsWithUsage = callsWithUsage,
-                    callsWithoutUsage = callsWithoutUsage,
-                    outcome = "COMPLETED",
-                ),
-            )
-            _events.emit(
-                GenerationEvent.Completed(
-                    requestId = requestId,
-                    attemptId = request.attemptId,
-                    conversationId = request.conversationId,
-                    answerMessageId = request.answerMessageId,
-                    result = result,
-                    timings = timer.snapshot(),
-                    answerImagePaths = renderResult.imagePaths,
-                    mergedText = finalText,
-                ),
-            )
+            runner.run()
             // 成功也是「终态已落定」：准备段的 catch 不应再处理一次。
             owner.claimSettlement()
         } catch (cancelledError: CancellationException) {
@@ -1524,32 +1177,9 @@ class GenerationManager @Inject constructor(
             // 前台服务超时落 INTERRUPTED。原因在 owner 上，按本轮隔离。
             timer.markInterrupted()
             val timedOut = owner.stopReason == StopReason.SERVICE_TIMEOUT
-            if (timedOut) {
-                // 超时也要留诊断记录：否则「系统超时」在诊断里完全看不见。
-                diagnostics.record(
-                    GenerationDiagnostics.Entry(
-                        requestId = requestId,
-                        modelKey = request.usageGroupKey,
-                        protocol = request.protocol,
-                        timings = timer.snapshot(),
-                        extraRequests = extraHttpCalls(),
-                        outcome = "SERVICE_TIMEOUT",
-                    ),
-                )
-                diagnosticObserver?.invoke(
-                    GenerationDiagnostic(
-                        requestId = requestId,
-                        protocol = request.protocol,
-                        usageGroupKey = request.usageGroupKey,
-                        httpCalls = totalHttpCalls(),
-                        callsWithUsage = callsWithUsage,
-                        callsWithoutUsage = callsWithoutUsage,
-                        outcome = "SERVICE_TIMEOUT",
-                    ),
-                )
-            }
-            // 只收尾一次：准备段/运行段谁先到谁落账，另一段自动跳过。
-            settleStoppedOnce(owner, record ?: fallbackRecord(requestId, request, conversationId, answerMessageId), partial, finalAnswer)
+            if (timedOut) runner.recordOutcome("SERVICE_TIMEOUT")
+            val row = record ?: fallbackRecord(requestId, request, conversationId, answerMessageId)
+            settleStoppedOnce(owner, row, persistence.partial, persistence.finalAnswer)
             // **必须继续传播**：吞掉 CancellationException 会让上层协程以为
             // 任务正常结束，取消语义就此丢失。
             throw cancelledError
@@ -1558,29 +1188,9 @@ class GenerationManager @Inject constructor(
             guard.recordFailure(token, error)
             val kind = classify(error)
             val message = error.message ?: "未知错误"
-            diagnostics.record(
-                GenerationDiagnostics.Entry(
-                    requestId = requestId,
-                    modelKey = request.usageGroupKey,
-                    protocol = request.protocol,
-                    timings = timer.snapshot(),
-                    extraRequests = extraHttpCalls(),
-                    outcome = kind.name,
-                ),
-            )
-            diagnosticObserver?.invoke(
-                GenerationDiagnostic(
-                    requestId = requestId,
-                    protocol = request.protocol,
-                    usageGroupKey = request.usageGroupKey,
-                    httpCalls = totalHttpCalls(),
-                    callsWithUsage = callsWithUsage,
-                    callsWithoutUsage = callsWithoutUsage,
-                    outcome = kind.name,
-                ),
-            )
-            settleFailureOnce(owner, record ?: fallbackRecord(requestId, request, conversationId, answerMessageId),
-                message, kind, partial, finalAnswer)
+            runner.recordOutcome(kind.name)
+            val row = record ?: fallbackRecord(requestId, request, conversationId, answerMessageId)
+            settleFailureOnce(owner, row, message, kind, persistence.partial, persistence.finalAnswer)
         } finally {
             // 所有出口都释放保护令牌，绝不永久驻留。
             //
@@ -1628,67 +1238,5 @@ class GenerationManager @Inject constructor(
 
         /** 部分正文节流落盘间隔（毫秒）。 */
         internal const val PARTIAL_FLUSH_INTERVAL_MS = 700L
-    }
-}
-
-
-/**
- * 一轮生成的**收尾纯数据引擎**：绘图 → 最终持久化（正文、图、模型名、耗时、usage、标题、学科）。
- *
- * 属于生成管理器、与页面生命周期无关：用户切页/旋转/锁屏后回来，图和学科归档都在。
- */
-@Singleton
-class GenerationFinalizer @Inject constructor(
-    private val requestRepository: RequestRepository,
-    private val figureRenderer: FigureRenderer,
-) {
-    /** 收尾结果：[saved] 为 false 表示持久化被拒（attempt 过期/终态/位置不符）。 */
-    data class Result(
-        val saved: Boolean,
-        val imagePaths: List<String> = emptyList(),
-    )
-
-    /**
-     * 绘图**可取消**：渲染抛出的 CancellationException 必须原样传播，
-     * 绝不能当成「这张图渲染失败」吞掉，否则取消期间仍会走到提交 COMPLETED。
-     */
-    private suspend fun renderFigures(figures: List<ReplyFigure>): List<String> =
-        try {
-            figureRenderer.render(figures)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            // 渲染整体失败保留空串占位，不能让整轮回答失败。
-            figures.map { "" }
-        }
-
-    suspend fun finalizeTurn(
-        requestId: String,
-        attemptId: String,
-        answerMessageId: String,
-        mergedText: String,
-        figures: List<ReplyFigure>,
-        result: ParsedReply,
-        modelLabel: String = "",
-        durationMs: Long = 0,
-        usageJson: String = "",
-        preparedFigurePaths: List<String>? = null,
-    ): Result = withContext(Dispatchers.Default) {
-        // 按槽位渲染：失败槽位保留空串占位，绝不能把后面的图往前挪，
-        // 否则正文里 [[FIGURE:n]] 的指向会整体错位。
-        val imagePaths = preparedFigurePaths ?: renderFigures(figures)
-        val saved = requestRepository.complete(
-            requestId = requestId,
-            attemptId = attemptId,
-            answerMessageId = answerMessageId,
-            text = mergedText,
-            answerImagePaths = imagePaths,
-            modelLabel = modelLabel,
-            durationMs = durationMs,
-            usageJson = usageJson,
-            conversationTitle = result.conversationTitle,
-            finalAnswer = result.finalAnswer,
-        )
-        Result(saved = saved, imagePaths = imagePaths)
     }
 }

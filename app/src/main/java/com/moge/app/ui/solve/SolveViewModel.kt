@@ -1,61 +1,53 @@
 package com.moge.app.ui.solve
 
-import com.moge.app.R
-import com.moge.app.core.LocalizedText
-
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.moge.app.R
+import com.moge.app.core.LocalizedText
+import com.moge.app.data.db.BranchSelectionEntity
+import com.moge.app.data.db.ConversationBranches
 import com.moge.app.data.db.ConversationEntity
 import com.moge.app.data.db.ConversationRepository
 import com.moge.app.data.db.ConversationRepository.Companion.PHOTO_PLACEHOLDER_TITLE
 import com.moge.app.data.db.MessageEntity
 import com.moge.app.data.db.RequestEntity
 import com.moge.app.data.db.RequestRepository
-import com.moge.app.data.db.ConversationBranches
-import com.moge.app.data.db.BranchSelectionEntity
+import com.moge.app.data.image.PhotoCropEdit
 import com.moge.app.data.llm.ModelException
 import com.moge.app.data.llm.SnapshotCodec
 import com.moge.app.data.prefs.SettingsRepository
+import com.moge.app.domain.ConversationMode
 import com.moge.app.domain.FailureKind
 import com.moge.app.domain.RequestStatus
 import com.moge.app.domain.SolveMode
-import com.moge.app.domain.ConversationMode
 import com.moge.app.runtime.DraftStore
 import com.moge.app.runtime.GenerationManager
 import com.moge.app.runtime.QuestionPhotoPreparation
-import com.moge.app.data.image.PhotoCropEdit
 import com.moge.app.runtime.StoredFigureRepair
 import com.moge.app.runtime.SubmissionProtection
 import com.moge.app.ui.Routes
-import com.moge.app.ui.capture.CaptureBatch
 import com.moge.app.ui.capture.CaptureStore
-import com.moge.app.ui.components.PhotoArrivals
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.io.File
+import java.util.UUID
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.util.UUID
-import javax.inject.Inject
 
 /** 解题页的完整界面状态。 */
 data class SolveUiState(
@@ -114,9 +106,9 @@ class SolveViewModel @Inject constructor(
     private val conversationRepository: ConversationRepository,
     private val draftStore: DraftStore,
     private val settings: SettingsRepository,
-    private val captureStore: CaptureStore,
+    captureStore: CaptureStore,
     private val storedFigureRepair: StoredFigureRepair,
-    private val photoPreparation: QuestionPhotoPreparation,
+    photoPreparation: QuestionPhotoPreparation,
     private val localizedText: LocalizedText,
 ) : ViewModel() {
 
@@ -125,26 +117,16 @@ class SolveViewModel @Inject constructor(
         savedState.get<String>(Routes.ARG_CONVERSATION_ID)?.takeIf { it.isNotBlank() },
     )
 
-    private val input = MutableStateFlow("")
-    private val selectedMode = MutableStateFlow(ConversationMode.fromName(savedState.get<String>(Routes.ARG_DRAFT_MODE)))
-    private val photos = MutableStateFlow<List<String>>(emptyList())
-    private val importingPhotos = MutableStateFlow(false)
-    private val photoPasteMutex = Mutex()
-    private var pendingPhotoPastes = 0
-    private val documents = MutableStateFlow<List<String>>(emptyList())
     private val submitting = MutableStateFlow(false)
     private val notice = MutableStateFlow<String?>(null)
 
-    /** 输入框（文字 + 待发照片）的编辑序号：每次改动 +1。发送成功后只有序号没变才清空输入与草稿。 */
-    private var editRevision = 0L
-
-    /** 用户在草稿恢复完成前就开始打字：恢复结果不得覆盖新输入。 */
-    private var draftRestored = false
-    private var draftSlot: String? = conversationId.value
-    private val editing = MutableStateFlow<MessageEntity?>(null)
-    private val switchingBranch = MutableStateFlow(false)
-    private val draftReady = CompletableDeferred<Unit>()
-    private val draftLoaded = MutableStateFlow(false)
+    private val drafts = SolveDraftCoordinator(
+        viewModelScope, savedState, conversationId, submitting, notice, draftStore, conversationRepository, localizedText,
+    )
+    private val attachments = SolveAttachmentCoordinator(
+        viewModelScope, drafts, conversationId, submitting, notice, conversationRepository,
+        captureStore, photoPreparation, localizedText,
+    )
 
     private data class RoomSnapshot(
         val conversation: ConversationEntity?,
@@ -174,9 +156,7 @@ class SolveViewModel @Inject constructor(
     )
 
     private val transient: Flow<Transient> =
-        combine(input, photos, submitting, notice, documents) { text, pics, busy, message, docs -> Transient(text, pics, busy, message, docs) }
-
-    private val documentImportMutex = Mutex()
+        combine(drafts.input, drafts.photos, submitting, notice, drafts.documents) { text, pics, busy, message, docs -> Transient(text, pics, busy, message, docs) }
 
     val uiState: StateFlow<SolveUiState> =
         conversationId.flatMapLatest { id ->
@@ -206,33 +186,33 @@ class SolveViewModel @Inject constructor(
                     answerFirst = prefs.answerFirst,
                     keepScreenOnInConversation = prefs.keepScreenOnInConversation,
                     branchPathKey = path.lastOrNull()?.id.orEmpty(),
-                    conversationMode = room.conversation?.let { ConversationMode.fromName(it.conversationMode) } ?: selectedMode.value,
+                    conversationMode = room.conversation?.let { ConversationMode.fromName(it.conversationMode) } ?: drafts.selectedMode.value,
                     modeSelectable = existingId == null && !local.submitting,
                 )
             }
-        }.combine(selectedMode) { state, mode ->
+        }.combine(drafts.selectedMode) { state, mode ->
             if (state.conversationId == null) state.copy(conversationMode = mode) else state
-        }.combine(importingPhotos) { state, importing -> state.copy(importingPhotos = importing,
+        }.combine(drafts.importingPhotos) { state, importing -> state.copy(importingPhotos = importing,
             modeSelectable = state.modeSelectable && !importing) }
-            .combine(editing) { state, original -> state.copy(editingQuestionId = original?.id,
+            .combine(drafts.editing) { state, original -> state.copy(editingQuestionId = original?.id,
                 editChanged = original == null || state.input.trim() != original.content.trim() ||
                     state.photos != RequestRepository.decodePathList(original.imagePaths) ||
                     state.documentPaths != RequestRepository.decodePathList(original.documentPaths)) }
-            .combine(switchingBranch) { state, switching -> state.copy(switchingBranch = switching) }
-            .combine(draftLoaded) { state, loaded -> state.copy(modeSelectable = state.modeSelectable && loaded,
+            .combine(drafts.switchingBranch) { state, switching -> state.copy(switchingBranch = switching) }
+            .combine(drafts.draftLoaded) { state, loaded -> state.copy(modeSelectable = state.modeSelectable && loaded,
                 draftLoaded = loaded) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000),
-                SolveUiState(conversationId.value, conversationMode = selectedMode.value, modeSelectable = false, draftLoaded = false))
+                SolveUiState(conversationId.value, conversationMode = drafts.selectedMode.value, modeSelectable = false, draftLoaded = false))
 
     init {
-        restoreDraft()
+        drafts.restoreDraft(attachments::preparePhotos)
         viewModelScope.launch {
-            draftReady.await()
+            drafts.draftReady.await()
             savedState.getStateFlow<String?>(Routes.ARG_CAPTURE, null).filterNotNull().collect { raw ->
                 Routes.decodeCapture(raw)?.let { batch ->
                     addPhotos(batch.photoPaths)
-                    importDocuments(batch.documentPaths)
-                    if (batch.note.isNotBlank()) onInputChange(listOf(input.value, batch.note).filter { it.isNotBlank() }.joinToString("\n"))
+                    attachments.importDocuments(batch.documentPaths)
+                    if (batch.note.isNotBlank()) onInputChange(listOf(drafts.input.value, batch.note).filter { it.isNotBlank() }.joinToString("\n"))
                 }
                 savedState[Routes.ARG_CAPTURE] = null
             }
@@ -246,87 +226,7 @@ class SolveViewModel @Inject constructor(
         savedState[Routes.ARG_CAPTURE] = raw
     }
 
-    /** Merge an imported batch into the live branch draft, then persist before acknowledging it. */
-    suspend fun acceptSharedImages(share: com.moge.app.runtime.SharedImages) {
-        draftReady.await()
-        check(!submitting.value && !switchingBranch.value && !importingPhotos.value) { "输入正在处理，请稍后重试" }
-        val added = share.photoPaths.filterNot { it in photos.value }
-        require(photos.value.size + added.size <= CaptureStore.MAX_PHOTOS) {
-            "当前输入最多容纳 ${CaptureStore.MAX_PHOTOS} 张图片，请移除部分图片或选择新对话"
-        }
-        // A failed disk write may be retried while this ViewModel retains its updated input.
-        if (added.isNotEmpty()) {
-            photos.value = photos.value + added
-            if (share.text.isNotBlank()) input.value = listOf(input.value, share.text).filter(String::isNotBlank).joinToString("\n")
-            PhotoArrivals.markNew(added)
-            editRevision++
-            draftRestored = true
-            preparePhotos(added)
-        }
-        draftStore.persist(draftStore.reserveSave(draftSlot, input.value, photos.value, documents.value, selectedMode.value))
-    }
-
-    private fun restoreDraft() {
-        val key = conversationId.value
-        val initialSlot = draftSlot
-        viewModelScope.launch {
-            var normalSlot = initialSlot
-            var restoredSlot = initialSlot
-            var target: MessageEntity? = null
-            val draft = try {
-                if (key != null) {
-                    // Resolve before enabling send, including pages whose Room flow is not active yet.
-                    conversationRepository.getConversation(key)?.let {
-                        selectedMode.value = ConversationMode.fromName(it.conversationMode)
-                    }
-                    normalSlot = normalDraftSlot(key)
-                    restoredSlot = normalSlot
-                    val targetId = draftStore.load(editMetaSlot(key))?.text
-                    target = targetId?.let { id -> conversationRepository.messages(key).firstOrNull { it.id == id && it.role == "user" } }
-                    target?.let { restoredSlot = editDraftSlot(key, it.id) }
-                }
-                draftStore.load(restoredSlot) ?: target?.let { original -> DraftStore.Draft(original.content,
-                    RequestRepository.decodePathList(original.imagePaths), RequestRepository.decodePathList(original.documentPaths)) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null // 草稿读不出来不影响解题，空输入框即可
-            }
-            if (!draftRestored && conversationId.value == key) {
-                draftSlot = restoredSlot
-                editing.value = target
-                input.value = draft?.text.orEmpty()
-                // 缺图引用照样恢复：发送时 persistAttachments 会明确报错，而不是悄悄丢图。
-                photos.value = draft?.photoPaths.orEmpty().take(CaptureStore.MAX_PHOTOS)
-                documents.value = draft?.documentPaths.orEmpty()
-                if (key == null && savedState.get<String>(Routes.ARG_DRAFT_MODE) == null) {
-                    selectedMode.value = draft?.conversationMode ?: ConversationMode.SOLVE
-                }
-            } else if (conversationId.value == key && draftSlot == initialSlot) {
-                // Early typing belongs to the ordinary selected branch and supersedes recovery.
-                draftSlot = normalSlot
-                val reservation = draftStore.reserveSave(normalSlot, input.value, photos.value, documents.value, selectedMode.value)
-                val clearOld = if (initialSlot != normalSlot) draftStore.reserveSave(initialSlot, "", emptyList()) else null
-                runCatching {
-                    draftStore.persist(reservation)
-                    clearOld?.let { draftStore.persist(it) }
-                    if (key != null && target != null) draftStore.clear(editMetaSlot(key))
-                }
-            }
-            draftRestored = true
-            draftLoaded.value = true
-            // A navigation mode takes precedence over the shared draft without discarding its contents.
-            if (key == null && savedState.get<String>(Routes.ARG_DRAFT_MODE) != null) saveDraft()
-            draftReady.complete(Unit)
-            preparePhotos(photos.value)
-        }
-    }
-
-    fun onInputChange(text: String) {
-        if (switchingBranch.value) return
-        input.value = text
-        saveDraft()
-    }
+    fun onInputChange(text: String) = drafts.onInputChange(text)
 
     /** The inline editor owns focus; this callback only persists to the current conversation. */
     suspend fun renameTitle(title: String): Boolean {
@@ -344,312 +244,38 @@ class SolveViewModel @Inject constructor(
     }
 
     fun selectConversationMode(mode: ConversationMode) {
-        if (!draftLoaded.value || !uiState.value.modeSelectable || submitting.value || importingPhotos.value) return
+        if (!drafts.draftLoaded.value || !uiState.value.modeSelectable || submitting.value || drafts.importingPhotos.value) return
         requestNewConversationMode(mode)
     }
 
     /** Navigation may reuse an unsent page whose draft is still loading. */
     fun requestNewConversationMode(mode: ConversationMode) {
         if (uiState.value.conversationId != null || submitting.value) return
-        selectedMode.value = mode
+        drafts.selectedMode.value = mode
         savedState[Routes.ARG_DRAFT_MODE] = mode.name
-        if (draftLoaded.value) {
-            saveDraft()
-            preparePhotos(photos.value)
+        if (drafts.draftLoaded.value) {
+            drafts.saveDraft()
+            attachments.preparePhotos(drafts.photos.value)
         }
     }
 
-    private fun editMetaSlot(id: String) = id + "__editing"
-    private fun editDraftSlot(id: String, question: String) = id + "__edit__" + question
-    private fun branchDraftSlot(id: String, tip: String?) = id + "__path__" + (tip ?: "root")
+    fun editQuestion(questionId: String) = drafts.editQuestion(questionId)
+    fun cancelEditing() = drafts.cancelEditing()
+    fun switchVersion(questionId: String) = drafts.switchVersion(questionId)
 
-    private suspend fun normalDraftSlot(id: String): String {
-        val all = conversationRepository.messages(id)
-        val branched = all.any { it.parentMessageId != null } &&
-            all.filter { it.role == "user" }.groupBy { it.parentMessageId }.values.any { it.size > 1 }
-        return if (branched) branchDraftSlot(id, conversationRepository.visibleMessages(id).lastOrNull()?.id) else id
-    }
-
-    private fun showDraft(draft: DraftStore.Draft?) {
-        input.value = draft?.text.orEmpty()
-        photos.value = draft?.photoPaths.orEmpty().take(CaptureStore.MAX_PHOTOS)
-        documents.value = draft?.documentPaths.orEmpty()
-        draftRestored = true
-        editRevision++
-    }
-
-    fun editQuestion(questionId: String) {
-        val id = conversationId.value ?: return
-        if (submitting.value || switchingBranch.value || importingPhotos.value || editing.value != null) return
-        switchingBranch.value = true
-        viewModelScope.launch {
-            try {
-                draftReady.await()
-                val path = conversationRepository.visibleMessages(id)
-                val original = path.firstOrNull { it.id == questionId && it.role == "user" } ?: return@launch
-                draftStore.save(draftSlot, input.value, photos.value, documents.value)
-                // A first edit creates the first fork, so also park a legacy conversation draft by its old tip.
-                draftStore.save(branchDraftSlot(id, path.lastOrNull()?.id), input.value, photos.value, documents.value)
-                val editSlot = editDraftSlot(id, questionId)
-                val draft = draftStore.load(editSlot) ?: DraftStore.Draft(original.content,
-                    RequestRepository.decodePathList(original.imagePaths), RequestRepository.decodePathList(original.documentPaths))
-                draftStore.save(editSlot, draft.text, draft.photoPaths, draft.documentPaths)
-                draftStore.save(editMetaSlot(id), questionId, emptyList())
-                editing.value = original
-                draftSlot = editSlot
-                showDraft(draft)
-                notice.value = null
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { notice.value = e.message ?: localizedText.text(R.string.ui_could_not_load_original_input_try_again_2efa5) }
-            finally { switchingBranch.value = false }
-        }
-    }
-
-    fun cancelEditing() {
-        val id = conversationId.value ?: return
-        val original = editing.value ?: return
-        if (submitting.value || switchingBranch.value || importingPhotos.value) return
-        switchingBranch.value = true
-        viewModelScope.launch {
-            try {
-                val next = normalDraftSlot(id)
-                val draft = draftStore.load(next)
-                draftStore.clear(editMetaSlot(id))
-                draftStore.clear(editDraftSlot(id, original.id))
-                editing.value = null
-                draftSlot = next
-                showDraft(draft)
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { notice.value = e.message ?: localizedText.text(R.string.ui_could_not_close_edit_draft_try_again_54494) }
-            finally { switchingBranch.value = false }
-        }
-    }
-
-    fun switchVersion(questionId: String) {
-        val id = conversationId.value ?: return
-        if (submitting.value || switchingBranch.value || importingPhotos.value || editing.value != null) return
-        switchingBranch.value = true
-        viewModelScope.launch {
-            try {
-                draftReady.await()
-                draftStore.save(draftSlot, input.value, photos.value, documents.value)
-                conversationRepository.selectBranch(id, questionId)
-                val next = normalDraftSlot(id)
-                val draft = draftStore.load(next)
-                draftSlot = next
-                showDraft(draft)
-                notice.value = null
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { notice.value = e.message ?: localizedText.text(R.string.ui_could_not_switch_version_try_again_25270) }
-            finally { switchingBranch.value = false }
-        }
-    }
-
-    /** Import originals as document attachments; never modify the question text. */
-    fun importDocument(uri: android.net.Uri) {
-        if (switchingBranch.value || submitting.value) return
-        pendingPhotoPastes++
-        importingPhotos.value = true
-        viewModelScope.launch {
-            try {
-                val path = captureStore.importDocument(uri)
-                importDocuments(listOf(path))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                notice.value = e.message ?: localizedText.text(R.string.ui_document_import_failed_cce10)
-            } finally {
-                pendingPhotoPastes--
-                importingPhotos.value = pendingPhotoPastes > 0
-            }
-        }
-    }
-
-    private suspend fun importDocuments(paths: List<String>) {
-        if (paths.isEmpty()) return
-        documentImportMutex.withLock {
-            val remaining = com.moge.app.data.document.DocumentStore.MAX_ATTACHMENTS - documents.value.size
-            documents.value = (documents.value + paths.take(remaining.coerceAtLeast(0))).distinct()
-            saveDraft()
-            if (paths.size > remaining) notice.value = localizedText.text(R.string.ui_up_to_8_documents_at_a_time_a5950)
-        }
-    }
-
-    fun removeDocument(path: String) {
-        if (switchingBranch.value) return
-        documents.value = documents.value.filterNot { it == path }
-        saveDraft()
-    }
-
-    /** 追问拍照的目标文件（落在私有 photos 目录，裁剪原地改写）。 */
-    fun newCameraFile(): File = captureStore.newCameraFile()
-
-    /** Resolve saved chat mode from storage even if the first UI snapshot has not arrived. */
-    private suspend fun currentConversationMode(): ConversationMode {
-        draftReady.await()
-        val id = conversationId.value ?: return selectedMode.value
-        val conversation = conversationRepository.getConversation(id) ?: return selectedMode.value
-        return ConversationMode.fromName(conversation.conversationMode)
-    }
-
-    fun resolveConversationMode(onReady: (ConversationMode) -> Unit) {
-        viewModelScope.launch {
-            try {
-                onReady(currentConversationMode())
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                notice.value = localizedText.text(R.string.ui_could_not_read_conversation_mode_try_again_later_801de)
-            }
-        }
-    }
-
-    /** 追问时从相册选的图：复制进私有目录后交给页面逐张裁剪。 */
-    fun importPicked(uris: List<android.net.Uri>, onImported: (List<String>) -> Unit) {
-        if (uris.isEmpty() || switchingBranch.value || submitting.value) return
-        val room = CaptureStore.MAX_PHOTOS - photos.value.size
-        if (room <= 0) {
-            notice.value = localizedText.text(R.string.ui_up_to_1_s_photos_per_question_5ed3f, CaptureStore.MAX_PHOTOS)
-            return
-        }
-        pendingPhotoPastes++
-        importingPhotos.value = true
-        viewModelScope.launch {
-            try {
-                val imported = captureStore.importFromGallery(uris.take(room))
-                onImported(imported)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                notice.value = e.message ?: localizedText.text(R.string.ui_could_not_import_photo_72b85)
-            } finally {
-                pendingPhotoPastes--
-                importingPhotos.value = pendingPhotoPastes > 0
-            }
-        }
-    }
-
-    /** Paste directly into the draft, without interrupting typing with a crop dialog. */
-    fun pasteImages(uris: List<android.net.Uri>) {
-        if (uris.isEmpty() || switchingBranch.value) return
-        if (submitting.value) {
-            notice.value = localizedText.text(R.string.ui_sending_paste_images_after_it_finishes_61fac)
-            return
-        }
-        pendingPhotoPastes++
-        importingPhotos.value = true
-        viewModelScope.launch {
-            try {
-                photoPasteMutex.withLock {
-                    draftReady.await()
-                    var failures = 0
-                    var overLimit = false
-                    for (uri in uris.distinct()) {
-                        if (photos.value.size >= CaptureStore.MAX_PHOTOS) {
-                            overLimit = true
-                            break
-                        }
-                        try {
-                            val path = captureStore.importPastedPhoto(uri)
-                            // A returning camera result may have used the last slot while copying.
-                            if (photos.value.size < CaptureStore.MAX_PHOTOS) addPhotos(listOf(path))
-                            else {
-                                captureStore.discard(listOf(path))
-                                overLimit = true
-                                break
-                            }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            failures++
-                        }
-                    }
-                    if (failures > 0 || overLimit) notice.value = listOfNotNull(
-                        if (failures > 0) localizedText.text(R.string.ui_could_not_paste_1_s_images_copy_them_again_a6645, failures) else null,
-                        if (overLimit) localizedText.text(R.string.ui_up_to_1_s_photos_per_question_extras_were_not_added_a6a5d, CaptureStore.MAX_PHOTOS) else null,
-                    ).joinToString("；")
-                }
-            } finally {
-                pendingPhotoPastes--
-                importingPhotos.value = pendingPhotoPastes > 0
-            }
-        }
-    }
-
-    /** Use the persisted conversation mode for both prewarming and accepting a crop. */
-    suspend fun onPhotoCropStarted(path: String) {
-        try {
-            photoPreparation.beginCrop(path, currentConversationMode())
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            // Optional prewarming must not prevent opening the crop editor.
-        }
-    }
-    fun onPhotoCropClosed(path: String) = photoPreparation.endCrop(path)
-    suspend fun savePhotoCrop(path: String, edit: PhotoCropEdit) = photoPreparation.saveCrop(path, currentConversationMode(), edit)
-
-    /** 裁剪界面「取消」：这张不要了。 */
-    fun discardPhoto(path: String) {
-        viewModelScope.launch { runCatching { captureStore.discard(listOf(path)) } }
-    }
-
-    /** 追问时拍的 / 选的照片：裁剪完成后加入待发列表，超过上限的部分丢弃并提示。 */
-    fun addPhotos(paths: List<String>) {
-        if (paths.isEmpty()) return
-        val room = CaptureStore.MAX_PHOTOS - photos.value.size
-        if (room <= 0) {
-            notice.value = localizedText.text(R.string.ui_up_to_1_s_photos_per_question_5ed3f, CaptureStore.MAX_PHOTOS)
-            return
-        }
-        if (paths.size > room) notice.value = localizedText.text(R.string.ui_up_to_1_s_photos_per_question_extras_were_not_added_a6a5d, CaptureStore.MAX_PHOTOS)
-        val added = paths.take(room)
-        PhotoArrivals.markNew(added)
-        photos.value = photos.value + added
-        saveDraft()
-        preparePhotos(added)
-    }
-
-    /** Capture ownership before suspension; native work belongs to the application runtime. */
-    private fun preparePhotos(paths: List<String>) {
-        if (paths.isEmpty()) return
-        val owner = conversationId.value
-        val newMode = selectedMode.value
-        viewModelScope.launch {
-            try {
-                val mode = owner?.let { conversationRepository.getConversation(it) }
-                    ?.let { ConversationMode.fromName(it.conversationMode) } ?: newMode
-                photoPreparation.enqueue(paths, mode)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                // Optional presentation work never blocks adding or sending the originals.
-            }
-        }
-    }
-
-    fun removePhoto(path: String) {
-        if (switchingBranch.value) return
-        if (path !in photos.value) return
-        photos.value = photos.value - path
-        saveDraft()
-    }
-
-    /** 同步 reserve、异步 persist：乱序落盘也只认最新一次编辑（见 DraftStore）。 */
-    private fun saveDraft() {
-        draftRestored = true
-        editRevision++
-        val reservation = draftStore.reserveSave(draftSlot, input.value, photos.value, documents.value, selectedMode.value)
-        viewModelScope.launch {
-            try {
-                draftStore.persist(reservation)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                notice.value = localizedText.text(R.string.ui_could_not_save_draft_send_it_before_leaving_abaf0)
-            }
-        }
-    }
+    suspend fun acceptSharedImages(share: com.moge.app.runtime.SharedImages) = attachments.acceptSharedImages(share)
+    fun importDocument(uri: android.net.Uri) = attachments.importDocument(uri)
+    fun removeDocument(path: String) = attachments.removeDocument(path)
+    fun newCameraFile(): File = attachments.newCameraFile()
+    fun resolveConversationMode(onReady: (ConversationMode) -> Unit) = attachments.resolveConversationMode(onReady)
+    fun importPicked(uris: List<android.net.Uri>, onImported: (List<String>) -> Unit) = attachments.importPicked(uris, onImported)
+    fun pasteImages(uris: List<android.net.Uri>) = attachments.pasteImages(uris)
+    suspend fun onPhotoCropStarted(path: String) = attachments.onPhotoCropStarted(path)
+    fun onPhotoCropClosed(path: String) = attachments.onPhotoCropClosed(path)
+    suspend fun savePhotoCrop(path: String, edit: PhotoCropEdit) = attachments.savePhotoCrop(path, edit)
+    fun discardPhoto(path: String) = attachments.discardPhoto(path)
+    fun addPhotos(paths: List<String>) = attachments.addPhotos(paths)
+    fun removePhoto(path: String) = attachments.removePhoto(path)
 
     fun dismissNotice() {
         notice.value = null
@@ -664,14 +290,14 @@ class SolveViewModel @Inject constructor(
 
     /** 发送输入框里的内容（文字和 / 或照片）。新题目会先建会话再提交。 */
     fun send() {
-        if (!draftLoaded.value || importingPhotos.value || switchingBranch.value) return
-        val original = editing.value
-        if (original != null && input.value.trim() == original.content.trim() &&
-            photos.value == RequestRepository.decodePathList(original.imagePaths) &&
-            documents.value == RequestRepository.decodePathList(original.documentPaths)) return
-        val text = input.value.trim()
-        val pics = photos.value
-        if (text.isEmpty() && pics.isEmpty() && documents.value.isEmpty()) return
+        if (!drafts.draftLoaded.value || drafts.importingPhotos.value || drafts.switchingBranch.value) return
+        val original = drafts.editing.value
+        if (original != null && drafts.input.value.trim() == original.content.trim() &&
+            drafts.photos.value == RequestRepository.decodePathList(original.imagePaths) &&
+            drafts.documents.value == RequestRepository.decodePathList(original.documentPaths)) return
+        val text = drafts.input.value.trim()
+        val pics = drafts.photos.value
+        if (text.isEmpty() && pics.isEmpty() && drafts.documents.value.isEmpty()) return
         submit(text, pics, mode = null, consumesInput = true)
     }
 
@@ -690,11 +316,11 @@ class SolveViewModel @Inject constructor(
         submitting.value = true
         notice.value = null
         val ownerSlot = conversationId.value
-        val revisionAtSend = editRevision
-        val documentsAtSend = documents.value.toList()
-        val slotAtSend = draftSlot
-        val editAtSend = editing.value
-        val conversationModeAtSend = selectedMode.value
+        val revisionAtSend = drafts.editRevision
+        val documentsAtSend = drafts.documents.value.toList()
+        val slotAtSend = drafts.draftSlot
+        val editAtSend = drafts.editing.value
+        val conversationModeAtSend = drafts.selectedMode.value
         launchSubmission(ownerSlot) { protection ->
             submitTurn(text, attachments, mode, ownerSlot, revisionAtSend, consumesInput, documentsAtSend,
                 slotAtSend, editAtSend, conversationModeAtSend, protection)
@@ -727,7 +353,13 @@ class SolveViewModel @Inject constructor(
         protection: SubmissionProtection,
     ) {
         val mode = requestedMode
-            ?: runCatching { settings.current().defaultSolveMode }.getOrDefault(SolveMode.DETAILED)
+            ?: try {
+                settings.current().defaultSolveMode
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                SolveMode.DETAILED
+            }
         // 缺图 / 空图绝不静默降级成纯文本：在建会话之前就拦下，输入框和照片都保留。
         val pinned = try {
             draftStore.persistAttachments(attachments).also {
@@ -796,45 +428,18 @@ class SolveViewModel @Inject constructor(
             savedState[Routes.ARG_CONVERSATION_ID] = targetId
         }
         // persistAttachments can copy an external original. Queue its durable path too.
-        preparePhotos(pinned)
+        this.attachments.preparePhotos(pinned)
         // 题册封面取首张题目照片；写失败只影响题册缩略图，不影响这一轮解题。
-        pinned.firstOrNull()?.let { cover -> runCatching { conversationRepository.setCoverIfEmpty(targetId, cover) } }
-        if (consumesInput) consumeDraft(targetId, revisionAtSend, slotAtSend, editAtSend)
-    }
-
-    /**
-     * 消费「发送时那份输入」。序号没变 ⇒ 清空输入框、待发照片和发送时所在的草稿槽；
-     * 序号变了（提交期间又打了字 / 加了图）⇒ 保留新编辑，新题目还要把它从「新题目」槽挪到真实会话槽。
-     */
-    private suspend fun consumeDraft(targetId: String, revisionAtSend: Long,
-                                    slotAtSend: String?, editAtSend: MessageEntity?) {
-        // Reserve clearing before suspending; any later keystroke supersedes this reservation.
-        val clearReservation = if (editRevision == revisionAtSend) draftStore.reserveSave(slotAtSend, "", emptyList()) else null
-        if (editRevision == revisionAtSend) {
-            input.value = ""
-            photos.value = emptyList()
-            documents.value = emptyList()
-        }
-        try {
-            val nextSlot = normalDraftSlot(targetId)
-            draftSlot = nextSlot
-            val unchanged = editRevision == revisionAtSend
-            val moveReservation = if (!unchanged && slotAtSend != nextSlot)
-                draftStore.reserveSave(nextSlot, input.value, photos.value, documents.value) else null
-            val oldSlotReservation = if (!unchanged && slotAtSend != nextSlot) draftStore.reserveSave(slotAtSend, "", emptyList()) else clearReservation
-            if (editAtSend != null) {
-                editing.value = null
-                draftStore.clear(editMetaSlot(targetId))
-                // The pre-edit ordinary draft was parked under its old branch tip.
-                if (nextSlot != targetId) draftStore.clear(targetId)
+        pinned.firstOrNull()?.let { cover ->
+            try {
+                conversationRepository.setCoverIfEmpty(targetId, cover)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Best effort, independent of the accepted submission.
             }
-            moveReservation?.let { draftStore.persist(it) }
-            oldSlotReservation?.let { draftStore.persist(it) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            notice.value = localizedText.text(R.string.ui_draft_could_not_be_removed_and_may_reappear_next_time_ecfaf)
         }
+        if (consumesInput) drafts.consumeDraft(targetId, revisionAtSend, slotAtSend, editAtSend)
     }
 
     private suspend fun discardQuietly(id: String) {

@@ -10,6 +10,17 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
+internal fun PlotDrawingScope.drawPolarFrame() = with(projection) {
+    if (polar != null && polarViewport != null) {
+        drawPolarAxes(canvas, polar, polarViewport, tickSize, dp(AXIS_STROKE_DP), theme, ::formatTick,
+            labelWidth = { annotations.smartTextWidth(it, tickSize) }) { item ->
+            annotations.labelPlacement = if (item.radial) LabelPlacement.Nearby else LabelPlacement.Fixed
+            annotations.drawSmartText(canvas, item.text, item.centerX, item.baseline, tickSize, theme.subText, alignCenter = true)
+        }
+        annotations.labelPlacement = LabelPlacement.Fixed
+    }
+}
+
 internal data class PolarViewport(val centerX: Float, val centerY: Float, val radiusPx: Float, val radiusMax: Double)
 internal data class PolarAxisLabel(val text: String, val centerX: Float, val baseline: Float, val radial: Boolean)
 
