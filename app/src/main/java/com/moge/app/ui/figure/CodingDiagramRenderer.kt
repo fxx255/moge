@@ -71,7 +71,7 @@ object CodingDiagramRenderer {
         }
     }
 
-    fun render(spec: DiagramSpec, widthPx: Int, heightPx: Int, dark: Boolean): Bitmap {
+    fun render(spec: DiagramSpec, widthPx: Int, heightPx: Int, dark: Boolean, fitCanvas: Boolean = false): Bitmap {
         val code = requireNotNull(spec.coding) { "缺少编码参数" }
         val cyclic = spec.profile == DiagramLayoutProfile.CYCLIC_ENCODER
         val stateGraph = spec.profile == DiagramLayoutProfile.CONVOLUTIONAL_STATE_GRAPH
@@ -86,7 +86,7 @@ object CodingDiagramRenderer {
             cyclic -> 740f
             else -> if (code.generators.size <= 2) 580f else 880f
         }
-        val scale = minOf(2.5f, widthPx / width, heightPx / height, sqrt(8_000_000f / (width * height)))
+        val scale = diagramScale(width, height, widthPx, heightPx, 2.5f, fitCanvas)
         require(scale > 0)
         // Floor both axes: independent rounding can exceed the shared 8-megapixel budget.
         val bitmap = Bitmap.createBitmap(floor(width * scale).toInt().coerceAtLeast(1),

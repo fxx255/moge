@@ -21,6 +21,12 @@ class StoredFigureResolver @Inject constructor(
         else -> null
     }
 
+    internal fun cache(figure: ReplyFigure, dark: Boolean): String? = when (figure) {
+        is ReplyFigure.Plot -> plots.render(figure.spec, dark)
+        is ReplyFigure.Diagram -> diagrams.render(figure.spec, dark)
+        ReplyFigure.Missing -> null
+    }
+
     override fun resolve(storedPath: String, dark: Boolean): String? = when {
         plots.owns(storedPath) -> plots.resolve(storedPath, dark)
         diagrams.owns(storedPath) -> diagrams.resolve(storedPath, dark)

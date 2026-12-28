@@ -74,7 +74,7 @@ class MissingQamFigureExportTest {
         }
         val plots = PlotImageStore(context)
         val diagrams = DiagramImageStore(context)
-        val paths = GenerationFigureCompleter(DefaultFigureRenderer(plots, diagrams, settings, context), model)
+        val paths = GenerationFigureCompleter(DefaultFigureRenderer(StoredFigureResolver(plots, diagrams), settings, context), model)
             .complete(initial.reply, "", initial.orderedFigures(), FigureCompletionContext(
                 listOf(ChatMessage("user", "批改 PCM 复用与 64QAM 调制、解调和功率谱")), emptyList(),
                 SolveMode.DETAILED, null, {},

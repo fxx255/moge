@@ -1,5 +1,7 @@
 package com.moge.app.domain.plot
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlin.math.PI
 import kotlin.math.abs
@@ -66,6 +68,10 @@ data class Axis(
      * 否则放在绘图区底部；bottom 强制放在底部；origin 要求尽量放在原点。
      */
     val position: String = "auto",
+    /** Only an explicitly edited viewport clips outliers; preserve old ledger keys otherwise. */
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val fixed: Boolean = false,
 )
 
 @Serializable

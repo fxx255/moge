@@ -11,11 +11,10 @@ import com.moge.app.domain.diagram.LfsrSpec
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
-import kotlin.math.sqrt
 
 /** Register outputs, XOR inputs and the external feedback loop occupy distinct lanes. */
 internal object LfsrDiagramRenderer {
-    fun render(title: String, sequences: List<LfsrSpec>, widthPx: Int, heightPx: Int, dark: Boolean): Bitmap {
+    fun render(title: String, sequences: List<LfsrSpec>, widthPx: Int, heightPx: Int, dark: Boolean, fitCanvas: Boolean = false): Bitmap {
         require(sequences.size in 1..4)
         val ink = if (dark) 0xFFDDE1E3.toInt() else 0xFF253341.toInt()
         val plans = sequences.map { spec ->
@@ -30,7 +29,7 @@ internal object LfsrDiagramRenderer {
                 plan.registers.last().let { it.x + it.width / 2 + 58 } + DiagramLabelText(spec.clockLabel, 23f, ink).width + 28)
         }, titleText.width + 56f)
         val height = plans.sumOf { it.height.toDouble() }.toFloat() + (plans.size - 1) * 20f
-        val scale = minOf(3f, widthPx / width, heightPx / height, sqrt(8_000_000f / (width * height)))
+        val scale = diagramScale(width, height, widthPx, heightPx, 3f, fitCanvas)
         require(scale > 0)
         val bitmap = Bitmap.createBitmap((width * scale).toInt().coerceAtLeast(1),
             (height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)

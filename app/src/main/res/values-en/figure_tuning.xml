@@ -1,0 +1,18 @@
+<resources>
+    <string name="figure_edit">Adjust</string>
+    <string name="figure_edit_title">Adjust and redraw</string>
+    <string name="figure_save_png">Save PNG</string>
+    <string name="figure_light">White</string>
+    <string name="figure_dark">Chalk</string>
+    <string name="figure_basic">Basic</string>
+    <string name="figure_title">Title</string>
+    <string name="figure_auto">Auto</string>
+    <string name="figure_apply">Redraw</string>
+    <string name="figure_reset">Reset</string>
+    <string name="figure_bad_range">Check the title and ranges. Enter both limits or leave the pair empty for auto.</string>
+    <string name="figure_bad_spec">Invalid figure. Check the JSON, expressions and parameter ranges.</string>
+    <string name="figure_error">Could not redraw. The original is unchanged. Reopen the figure.</string>
+    <string name="figure_redrawn">Redrawn on device</string>
+    <string name="figure_redrawing">Redrawing…</string>
+    <string name="figure_raw">Figure JSON</string>
+</resources>

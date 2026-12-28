@@ -1,0 +1,18 @@
+<resources>
+    <string name="figure_edit">微調參數</string>
+    <string name="figure_edit_title">微調參數重繪</string>
+    <string name="figure_save_png">儲存單圖</string>
+    <string name="figure_light">白底</string>
+    <string name="figure_dark">黑板底</string>
+    <string name="figure_basic">基本</string>
+    <string name="figure_title">標題</string>
+    <string name="figure_auto">自動</string>
+    <string name="figure_apply">套用並重繪</string>
+    <string name="figure_reset">還原</string>
+    <string name="figure_bad_range">檢查標題和範圍。上下限需成對填寫，留空則自動取值。</string>
+    <string name="figure_bad_spec">圖表規格無效，請檢查 JSON、運算式和參數範圍。</string>
+    <string name="figure_error">無法重繪，原圖已保留。請重新開啟圖表。</string>
+    <string name="figure_redrawn">已在本機重繪</string>
+    <string name="figure_redrawing">正在重繪…</string>
+    <string name="figure_raw">圖表 JSON</string>
+</resources>

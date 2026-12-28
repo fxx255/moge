@@ -9,11 +9,10 @@ import com.moge.app.domain.coding.ConvolutionalTrellis
 import com.moge.app.domain.coding.TrellisLayout
 import com.moge.app.domain.coding.TrellisSpec
 import com.moge.app.domain.diagram.DiagramSpec
-import kotlin.math.sqrt
 
 /** Output trellis, Hamming branch distances and Viterbi survivors from one coding specification. */
 internal object TrellisDiagramRenderer {
-    fun render(spec: DiagramSpec, widthPx: Int, heightPx: Int, dark: Boolean): Bitmap {
+    fun render(spec: DiagramSpec, widthPx: Int, heightPx: Int, dark: Boolean, fitCanvas: Boolean = false): Bitmap {
         val code = requireNotNull(spec.coding) { "缺少卷积码参数" }
         val options = spec.trellis ?: TrellisSpec()
         val result = ConvolutionalTrellis.build(code, options)
@@ -43,7 +42,7 @@ internal object TrellisDiagramRenderer {
             DiagramLabelText(legend, 21f, ink).width + 64,
             DiagramLabelText(footer, 22f, ink).width + 64,
             receivedLabel?.let { DiagramLabelText(it, 21f, ink).width + 64 } ?: 0f)
-        val scale = minOf(2.5f, widthPx / width, heightPx / plan.height, sqrt(8_000_000f / (width * plan.height)))
+        val scale = diagramScale(width, plan.height, widthPx, heightPx, 2.5f, fitCanvas)
         require(scale > 0)
         val bitmap = Bitmap.createBitmap((width * scale).toInt().coerceAtLeast(1),
             (plan.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)

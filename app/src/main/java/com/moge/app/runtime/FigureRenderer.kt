@@ -2,8 +2,7 @@ package com.moge.app.runtime
 
 import android.content.Context
 import android.content.res.Configuration
-import com.moge.app.data.figure.DiagramImageStore
-import com.moge.app.data.figure.PlotImageStore
+import com.moge.app.data.figure.StoredFigureResolver
 import com.moge.app.data.parse.ReplyFigure
 import com.moge.app.data.prefs.SettingsRepository
 import com.moge.app.ui.theme.usesChalk
@@ -27,8 +26,7 @@ interface FigureRenderer {
  */
 @Singleton
 class DefaultFigureRenderer @Inject constructor(
-    private val plotImageStore: PlotImageStore,
-    private val diagramImageStore: DiagramImageStore,
+    private val store: StoredFigureResolver,
     private val settings: SettingsRepository,
     @param:ApplicationContext private val context: Context,
 ) : FigureRenderer {
@@ -39,13 +37,7 @@ class DefaultFigureRenderer @Inject constructor(
             Configuration.UI_MODE_NIGHT_YES
         val dark = usesChalk(settings.current().appearance, systemDark)
         return withContext(Dispatchers.Default) {
-            figures.map { figure ->
-                when (figure) {
-                    is ReplyFigure.Plot -> plotImageStore.render(figure.spec, dark)
-                    is ReplyFigure.Diagram -> diagramImageStore.render(figure.spec, dark)
-                    ReplyFigure.Missing -> null
-                }.orEmpty()
-            }
+            figures.map { store.cache(it, dark).orEmpty() }
         }
     }
 }

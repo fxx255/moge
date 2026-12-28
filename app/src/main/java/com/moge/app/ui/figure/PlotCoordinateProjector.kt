@@ -30,10 +30,12 @@ internal class PlotCoordinateProjector(
     private val xDataHi = allPoints.maxOfOrNull { it.first } ?: 1.0
     val radiusMax = polar?.let { polarRadius(allPoints, it) }
     private val xRange = if (radiusMax != null) -radiusMax to radiusMax
+        else if (spec.x.fixed && spec.x.min != null && spec.x.max != null) spec.x.min to spec.x.max
         else conservativeRange(xDataLo, xDataHi, spec.x.min, spec.x.max)
     val xLo = xRange.first
     val xHi = xRange.second
     val yRange = if (radiusMax != null) AxisRange(-radiusMax, radiusMax)
+        else if (spec.y.fixed && spec.y.min != null && spec.y.max != null) AxisRange(spec.y.min, spec.y.max)
         else balancedRange(allPoints.map { it.second }, spec.y.min, spec.y.max)
     val yLo = yRange.lo
     val yHi = yRange.hi

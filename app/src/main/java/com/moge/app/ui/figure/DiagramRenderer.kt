@@ -12,6 +12,15 @@ import ru.noties.jlatexmath.JLatexMathDrawable
 import kotlin.math.atan2
 import kotlin.math.sqrt
 
+/** Keep in-app density caps for cached images. Direct PNG exports use the requested
+ * bounding box even for very small diagrams, still subject to the same memory limit. */
+internal fun diagramScale(
+    width: Float, height: Float, widthPx: Int, heightPx: Int, densityCap: Float, fitCanvas: Boolean,
+): Float = minOf(
+    if (fitCanvas) Float.MAX_VALUE else densityCap,
+    widthPx / width, heightPx / height, sqrt(8_000_000f / (width * height)),
+)
+
 /** Textbook-style local diagrams. The stored image keeps its natural aspect ratio. */
 object DiagramRenderer {
     /** 黑板卡片色，与解答纸夜间底色一致。 */
@@ -22,19 +31,18 @@ object DiagramRenderer {
     private const val LABEL_CANVAS_PADDING = 28f
 
     fun render(spec: DiagramSpec, widthPx: Int = 4096, heightPx: Int = 4096,
-               dark: Boolean = false): Bitmap =
-        if (spec.profile == DiagramLayoutProfile.CONVOLUTIONAL_TRELLIS) TrellisDiagramRenderer.render(spec, widthPx, heightPx, dark)
+               dark: Boolean = false, fitCanvas: Boolean = false): Bitmap =
+        if (spec.profile == DiagramLayoutProfile.CONVOLUTIONAL_TRELLIS) TrellisDiagramRenderer.render(spec, widthPx, heightPx, dark, fitCanvas)
         else if (spec.profile == DiagramLayoutProfile.LFSR) LfsrDiagramRenderer.render(spec.title,
-            listOf(requireNotNull(spec.lfsr) { "缺少 LFSR 参数" }), widthPx, heightPx, dark)
-        else if (spec.profile.isCoding()) CodingDiagramRenderer.render(spec, widthPx, heightPx, dark)
-        else LegacyLfsrAdapter.sequences(spec)?.let { LfsrDiagramRenderer.render(spec.title, it, widthPx, heightPx, dark) }
-            ?: renderLayout(DiagramLayout.layout(spec), widthPx, heightPx, dark)
+            listOf(requireNotNull(spec.lfsr) { "缺少 LFSR 参数" }), widthPx, heightPx, dark, fitCanvas)
+        else if (spec.profile.isCoding()) CodingDiagramRenderer.render(spec, widthPx, heightPx, dark, fitCanvas)
+        else LegacyLfsrAdapter.sequences(spec)?.let { LfsrDiagramRenderer.render(spec.title, it, widthPx, heightPx, dark, fitCanvas) }
+            ?: renderLayout(DiagramLayout.layout(spec), widthPx, heightPx, dark, fitCanvas)
 
     fun renderLayout(layout: DiagramLayoutResult, widthPx: Int, heightPx: Int,
-                     dark: Boolean = false): Bitmap {
+                     dark: Boolean = false, fitCanvas: Boolean = false): Bitmap {
         val palette = if (dark) DARK else LIGHT
-        val scale = minOf(3f, widthPx / layout.width, heightPx / layout.height,
-            sqrt(8_000_000f / (layout.width * layout.height)))
+        val scale = diagramScale(layout.width, layout.height, widthPx, heightPx, 3f, fitCanvas)
         require(scale > 0)
         val bitmap = Bitmap.createBitmap((layout.width * scale).toInt().coerceAtLeast(1),
             (layout.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)

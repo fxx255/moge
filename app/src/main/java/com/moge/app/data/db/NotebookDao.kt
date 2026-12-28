@@ -70,6 +70,9 @@ interface NotebookDao {
     @Insert suspend fun insertEntry(entry: NotebookEntryEntity)
     @Update suspend fun updateEntry(entry: NotebookEntryEntity): Int
 
+    @Query("UPDATE notebook_entry SET figure_paths = :updated WHERE id = :entryId AND figure_paths = :previous")
+    suspend fun replaceFigurePaths(entryId: String, previous: String, updated: String): Int
+
     @Query("UPDATE notebook_entry SET category_id = :categoryId, updated_at = :at WHERE id IN (:ids)")
     suspend fun moveEntries(ids: List<String>, categoryId: String?, at: Instant): Int
 

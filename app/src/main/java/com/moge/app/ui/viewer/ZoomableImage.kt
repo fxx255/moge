@@ -71,6 +71,7 @@ internal fun ZoomableImage(
     onTapToClose: () -> Unit,
     onSwipeDownToClose: () -> Unit,
     preferProcessed: Boolean = true,
+    figureDark: Boolean? = null,
 ) {
     val strings = rememberAppStrings()
     val scope = rememberCoroutineScope()
@@ -83,7 +84,7 @@ internal fun ZoomableImage(
     val photoRevision by PhotoEdits.revision.collectAsStateWithLifecycle()
     val processedRevision = if (preferProcessed) rememberProcessedPhotoRevision(storedPath) else 0L
     val resolver = LocalFigurePathResolver.current
-    val dark = MogeTheme.paper.isChalk
+    val dark = figureDark ?: MogeTheme.paper.isChalk
     val image by produceState<ViewerImage>(ViewerImage.Loading, storedPath, dark, photoRevision, preferProcessed, processedRevision) {
         value = withContext(Dispatchers.IO) {
             runCatching {

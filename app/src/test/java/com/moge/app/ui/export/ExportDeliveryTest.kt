@@ -10,8 +10,6 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
-import androidx.core.content.FileProvider
-import com.moge.app.ui.viewer.fileProviderAuthority
 import com.moge.app.ui.viewer.galleryNeedsLegacyPermission
 import com.moge.app.ui.viewer.imageShareIntent
 import com.moge.app.ui.viewer.saveImagesToGallery
@@ -35,7 +33,6 @@ import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowContentResolver
 import java.io.File
-import java.lang.reflect.Proxy
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -97,31 +94,7 @@ class ExportDeliveryTest {
     }
 
     @Test fun `multi image intent grants all ordered image URIs without text or metadata`() {
-        // Use FileProvider's actual narrow path strategy. Manifest resources are independently
-        // packaged by Android; this test deliberately needs no app/Activity or DI startup.
-        val authority = fileProviderAuthority(context)
-        val cacheField = FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }
-        @Suppress("UNCHECKED_CAST")
-        val cache = cacheField.get(null) as MutableMap<String, Any>
-        val type = Class.forName("androidx.core.content.FileProvider\$SimplePathStrategy")
-        val strategy = type.getDeclaredConstructor(String::class.java).apply { isAccessible = true }.newInstance(authority)
-        type.getDeclaredMethod("addRoot", String::class.java, File::class.java).apply { isAccessible = true }
-            .invoke(strategy, ExportLimits.CACHE_DIRECTORY, File(context.cacheDir, ExportLimits.CACHE_DIRECTORY))
-        // FileProvider hardcodes Android '/' canonical-path separators. On a Windows JVM its
-        // real strategy rejects even valid paths, so adapt ONLY URI lookup for that host.
-        val providerStrategy = if (File.separatorChar != '\\') strategy else {
-            val contract = Class.forName("androidx.core.content.FileProvider\$PathStrategy")
-            val root = File(context.cacheDir, ExportLimits.CACHE_DIRECTORY).canonicalFile.toPath()
-            Proxy.newProxyInstance(contract.classLoader, arrayOf(contract)) { _, method, args ->
-                check(method.name == "getUriForFile")
-                val path = (args!![0] as File).canonicalFile.toPath()
-                require(path.startsWith(root))
-                Uri.Builder().scheme("content").authority(authority).appendPath(ExportLimits.CACHE_DIRECTORY)
-                    .apply { root.relativize(path).forEach { appendPath(it.toString()) } }.build()
-            }
-        }
-        val previous = cache.put(authority, providerStrategy)
-        try {
+        withExportProvider(context) { authority ->
             val files = listOf(png("one"), png("two"))
             val intent = imageShareIntent(context, files.map { it.absolutePath })
             assertEquals(Intent.ACTION_SEND_MULTIPLE, intent.action)
@@ -151,7 +124,7 @@ class ExportDeliveryTest {
                 imageShareIntent(context, listOf(outside.absolutePath))
                 fail("Other cache directories must stay private")
             } catch (_: IllegalArgumentException) { }
-        } finally { if (previous == null) cache.remove(authority) else cache[authority] = previous }
+        }
     }
 
     @Test fun `modern gallery write needs no storage permission`() { assertFalse(galleryNeedsLegacyPermission()) }

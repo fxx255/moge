@@ -23,7 +23,9 @@ import com.moge.app.data.db.RequestRepository
 import com.moge.app.ui.markdown.AnswerMarkdownBody
 import com.moge.app.ui.photo.PhotoThumb
 import com.moge.app.ui.theme.PaperTextColors
+import com.moge.app.data.db.FigureOwner
 import com.moge.app.ui.viewer.PhotoViewer
+import com.moge.app.ui.viewer.ViewerSelection
 
 /** 只读取收藏快照；源历史消失后题目、识别文本、公式与图槽仍可完整阅读。 */
 @Composable
@@ -37,8 +39,8 @@ internal fun NotebookEntryDetail(
         RequestRepository.decodePathListStrict(entry.questionImagePaths).filter { it.isNotBlank() }
     } }
     val figures = remember(entry.figurePaths) { runCatching { RequestRepository.decodePathListStrict(entry.figurePaths) } }
-    var viewer by remember(entry.id) { mutableStateOf<Pair<List<String>, Int>?>(null) }
-    val onImage: (List<String>, Int) -> Unit = { paths, index -> viewer = paths to index }
+    var viewer by remember(entry.id) { mutableStateOf<ViewerSelection?>(null) }
+    val onImage: (List<String>, Int) -> Unit = { paths, index -> viewer = ViewerSelection(paths, index) }
     val headingInk = if (MogeTheme.world == World.Form) MaterialTheme.colorScheme.onPrimary else Color.Unspecified
     Column(modifier.verticalScroll(rememberScrollState()).padding(contentPadding).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -68,10 +70,14 @@ internal fun NotebookEntryDetail(
             if (entry.finalAnswer.isBlank()) entry.answerText
             else strings.text(R.string.ui_final_answer_n_n_1_s_n_n_full_solution_n_n_2_s_4d0d6, entry.finalAnswer, entry.answerText)
         }
-        AnswerMarkdownBody(fullAnswer, figures.getOrDefault(emptyList()), onImage)
+        AnswerMarkdownBody(fullAnswer, figures.getOrDefault(emptyList()), onImageClick = { paths, index ->
+            viewer = ViewerSelection(paths, index, FigureOwner.Notebook(entry.id))
+        })
         if (sourceExists) OutlinedButton(onClick = { onOpenConversation(entry.sourceConversationId) }) { Text(strings.text(R.string.ui_return_to_original_conversation_6b2f9)) }
         else Text(strings.text(R.string.ui_the_original_conversation_is_unavailable_you_can_still_read_e1b58), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    viewer?.let { (paths, index) -> PhotoViewer(paths, index, { viewer = null }) }
+    viewer?.let { (paths, index, owner) ->
+        PhotoViewer(paths, index, { viewer = null }, figureOwner = owner)
+    }
 }

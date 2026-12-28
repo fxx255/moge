@@ -553,6 +553,7 @@ object ReplyParser {
         return Axis(
             label = (obj["label"] as? JsonPrimitive)?.contentOrNull.orEmpty().take(24),
             unit = (obj["unit"] as? JsonPrimitive)?.contentOrNull.orEmpty().take(16),
+            fixed = validRange && (obj["fixed"] as? JsonPrimitive)?.booleanOrNull == true,
             min = if (validRange) min else null,
             max = if (validRange) max else null,
             grid = (obj["grid"] as? JsonPrimitive)?.booleanOrNull ?: true,

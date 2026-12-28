@@ -68,7 +68,9 @@ import com.moge.app.ui.components.KeepConversationScreenOn
 import com.moge.app.ui.export.AnswerExportContent
 import com.moge.app.ui.export.AnswerExportDialog
 import com.moge.app.ui.photo.PhotoCropDialog
+import com.moge.app.data.db.FigureOwner
 import com.moge.app.ui.viewer.PhotoViewer
+import com.moge.app.ui.viewer.ViewerSelection
 import com.moge.app.ui.markdown.LocalSelectionScrollHost
 import com.moge.app.ui.markdown.LocalReadingScrollHost
 import com.moge.app.ui.markdown.ReadingScrollHost
@@ -102,7 +104,7 @@ fun SolveScreen(
     val composerSway = rememberPaperControlSway()
     val state by vm.uiState.collectAsStateWithLifecycle()
     KeepConversationScreenOn(pageMotion.active && state.keepScreenOnInConversation)
-    var viewer by remember { mutableStateOf<Pair<List<String>, Int>?>(null) }
+    var viewer by remember { mutableStateOf<ViewerSelection?>(null) }
     var exportContent by remember { mutableStateOf<AnswerExportContent?>(null) }
     var favorite by remember { mutableStateOf<FavoriteTarget?>(null) }
     var selection by remember { mutableStateOf<AnswerSelection?>(null) }
@@ -214,7 +216,7 @@ fun SolveScreen(
                         "text/csv",
                     ))
                 },
-                onOpenPendingPhoto = { index -> viewer = state.photos to index },
+                onOpenPendingPhoto = { index -> viewer = ViewerSelection(state.photos, index) },
                 onRemovePendingPhoto = vm::removePhoto, onRemoveDocument = vm::removeDocument,
                 onPasteImages = vm::pasteImages, onCancelEditing = dismissEditing,
                 onClearQuote = vm::clearQuote, quoteFocusToken = quoteFocusToken,
@@ -223,7 +225,10 @@ fun SolveScreen(
         }) { padding ->
             val initialViewport = remember(observedId) { observedId?.let(readViewport) }
             SolveList(state, vm::retry, vm::regenerate,
-                onOpenImages = { paths, index -> viewer = paths to index },
+                onOpenImages = { paths, index -> viewer = ViewerSelection(paths, index) },
+                onOpenAnswerFigures = { id, paths, index ->
+                    viewer = ViewerSelection(paths, index, FigureOwner.Answer(id))
+                },
                 onShare = { chooseQuestion(it, false) }, onSave = { chooseQuestion(it, true) },
                 onResume = vm::resume,
                 onAskAboutSelection = { if (vm.quoteExcerpt(it)) quoteFocusToken++ },
@@ -249,8 +254,8 @@ fun SolveScreen(
             onCropClosed = { vm.onPhotoCropClosed(path) },
             saveCrop = { vm.savePhotoCrop(path, it) })
     }
-    viewer?.let { (paths, index) -> PhotoViewer(paths, index.coerceAtLeast(0), onDismiss = { viewer = null },
-        preferProcessed = paths.none { it in state.photos }) }
+    viewer?.let { (paths, index, owner) -> PhotoViewer(paths, index.coerceAtLeast(0), onDismiss = { viewer = null },
+        preferProcessed = paths.none { it in state.photos }, figureOwner = owner) }
     exportContent?.let { content ->
         AnswerExportDialog(content, onDismiss = { exportContent = null },
             initialPaper = state.exportPaper, onPaperChange = vm::rememberExportPaper)
@@ -316,6 +321,7 @@ internal fun SolveList(
     active: Boolean = true,
     modifier: Modifier = Modifier,
     onAskAboutSelection: ((String) -> Unit)? = null,
+    onOpenAnswerFigures: (String, List<String>, Int) -> Unit = { _, paths, index -> onOpenImages(paths, index) },
 ) {
     val scroll = rememberConversationListScroll(conversationId, state.items, initialViewport,
         contentPadding, active, saveViewport, readBranchViewport, saveBranchViewport,
@@ -394,7 +400,7 @@ internal fun SolveList(
                         })
                     is SolveItem.Answer -> AnswerSheet(item, onRetry, onRegenerate,
                         actionsEnabled = !state.generating && !state.busyElsewhere && !state.submitting,
-                        onOpenImages = onOpenImages,
+                        onOpenImages = { paths, index -> onOpenAnswerFigures(item.id, paths, index) },
                         answerFirst = state.answerFirst && state.conversationMode == ConversationMode.SOLVE,
                         conversationMode = state.conversationMode,
                         onResume = onResume,
