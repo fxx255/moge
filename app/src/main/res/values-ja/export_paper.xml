@@ -1,0 +1,7 @@
+<resources>
+    <string name="export_follow_current">現在のテーマ</string>
+    <string name="export_classic_grid">方眼紙</string>
+    <string name="export_clean_white">白紙</string>
+    <string name="export_paper_night">夜間版</string>
+    <string name="export_preference_unsaved">スタイルは適用されましたが、設定を保存できませんでした</string>
+</resources>

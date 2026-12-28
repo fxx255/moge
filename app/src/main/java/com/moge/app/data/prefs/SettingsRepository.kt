@@ -46,6 +46,7 @@ data class UserSettings(
     val questionPhotoPreprocessing: Boolean = true,
     val historyAutoCleanupEnabled: Boolean = true,
     val historyRetentionDays: Int = DEFAULT_HISTORY_RETENTION_DAYS,
+    val exportPaper: ExportPaperPreferences = ExportPaperPreferences(),
 ) {
     companion object {
         const val DEFAULT_HISTORY_RETENTION_DAYS = 7
@@ -96,6 +97,8 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             autoResumeOnNetworkLoss = prefs[KEY_AUTO_RESUME_NETWORK] ?: false,
             questionPhotoPreprocessing = prefs[KEY_QUESTION_PHOTO_PREPROCESSING] ?: true,
             historyAutoCleanupEnabled = prefs[KEY_HISTORY_AUTO_CLEANUP] ?: true,
+            exportPaper = ExportPaperPreferences(ExportPaperTheme.fromPreference(prefs[KEY_EXPORT_PAPER]),
+                prefs[KEY_EXPORT_NIGHT] ?: false),
             historyRetentionDays = (prefs[KEY_HISTORY_RETENTION_DAYS] ?: UserSettings.DEFAULT_HISTORY_RETENTION_DAYS)
                 .coerceIn(1, UserSettings.MAX_HISTORY_RETENTION_DAYS),
         )
@@ -103,6 +106,13 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
 
     /** 一次性读取当前快照，供模型客户端、生成管理器等非 UI 调用方使用。 */
     suspend fun current(): UserSettings = settings.first()
+
+    suspend fun setExportPaper(paper: ExportPaperPreferences) {
+        store.edit {
+            it[KEY_EXPORT_PAPER] = paper.theme.key
+            it[KEY_EXPORT_NIGHT] = paper.night
+        }
+    }
 
     suspend fun setAppearance(value: Appearance) {
         store.edit { it[KEY_APPEARANCE] = value.name }
@@ -196,6 +206,8 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val KEY_LIST_MARKER_STROKE = intPreferencesKey("list_marker_stroke_percent")
         val KEY_LIST_MARKER_INDENT = intPreferencesKey("list_marker_indent_percent")
         const val MAX_NICKNAME_CHARS = 16
+        val KEY_EXPORT_PAPER = stringPreferencesKey("export_paper")
+        val KEY_EXPORT_NIGHT = booleanPreferencesKey("export_night")
         val KEY_APPEARANCE = stringPreferencesKey("appearance")
         val KEY_THEME_STYLE = stringPreferencesKey("theme_style")
         val KEY_THEME_CONTRAST = stringPreferencesKey("theme_contrast")

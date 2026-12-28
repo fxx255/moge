@@ -2,6 +2,8 @@ package com.moge.app.ui.export
 
 
 import com.moge.app.R
+import com.moge.app.data.prefs.ExportPaperPreferences
+import com.moge.app.ui.theme.LocalThemePreferences
 import com.moge.app.ui.localization.rememberAppStrings
 
 import android.Manifest
@@ -78,7 +80,12 @@ import kotlinx.coroutines.withContext
  * question/photos/transcript before producing images. Defaults to question + full answer.
  */
 @Composable
-fun AnswerExportDialog(content: AnswerExportContent, onDismiss: () -> Unit) {
+fun AnswerExportDialog(
+    content: AnswerExportContent,
+    onDismiss: () -> Unit,
+    initialPaper: ExportPaperPreferences = ExportPaperPreferences(),
+    onPaperChange: (ExportPaperPreferences) -> Unit = {},
+) {
     val strings = rememberAppStrings()
     val context = LocalContext.current
     val resolver = LocalFigurePathResolver.current
@@ -87,6 +94,8 @@ fun AnswerExportDialog(content: AnswerExportContent, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     val session = remember(content) { ExportDialogSession() }
     var result by remember(content) { mutableStateOf<ExportResult?>(null) }
+    val theme = LocalThemePreferences.current.style
+    var paper by remember(content) { mutableStateOf(initialPaper) }
     var choice by remember(content) { mutableStateOf(ExportChoice.FULL) }
     var busy by remember(content) { mutableStateOf(false) }
     var progress by remember(content) { mutableStateOf("") }
@@ -104,19 +113,24 @@ fun AnswerExportDialog(content: AnswerExportContent, onDismiss: () -> Unit) {
         }
     }
 
-    fun render() {
+    fun render(preference: ExportPaperPreferences = paper) {
         if (busy) return
         busy = true; message = null; progress = strings.text(R.string.ui_preparing_pages_3a5cb); page = 0
+        result = null
         session.job = scope.launch {
             try {
                 session.result?.files?.close()
-                session.result = null; result = null
-                val next = renderAnswerExport(context, content, choice, resolver, bodyTypeface, listMarkers) { progress = it }
+                session.result = null
+                val design = exportPaperDesign(context, theme, preference)
+                val next = renderAnswerExport(context, content, choice, resolver, bodyTypeface, listMarkers, design) {
+                    progress = it
+                }
                 session.result = next
                 result = next
                 progress = strings.text(R.string.ui_generated_1_s_consecutive_images_8696d, next.pages.size)
-            } catch (_: CancellationException) {
+            } catch (cancelled: CancellationException) {
                 if (session.active) message = strings.text(R.string.ui_cancelled_temporary_images_removed_a282c)
+                throw cancelled
             } catch (_: Throwable) {
                 if (session.active) message = strings.text(R.string.ui_export_failed_check_storage_and_attachments_then_retry_2bb8d)
             } finally { if (session.active) busy = false }
@@ -133,8 +147,9 @@ fun AnswerExportDialog(content: AnswerExportContent, onDismiss: () -> Unit) {
                     progress = strings.text(R.string.ui_saving_image_1_s_2_s_3d978, saved, total)
                 }
                 message = strings.text(R.string.ui_saved_all_1_s_images_to_2_s_d3eef, ready.pages.size, album)
-            } catch (_: CancellationException) {
+            } catch (cancelled: CancellationException) {
                 if (session.active) message = strings.text(R.string.ui_cancelled_images_from_this_save_were_removed_a9e37)
+                throw cancelled
             } catch (_: Throwable) {
                 if (session.active) message = strings.text(R.string.ui_save_failed_and_was_rolled_back_try_again_e1e00)
             } finally { if (session.active) busy = false }
@@ -148,15 +163,24 @@ fun AnswerExportDialog(content: AnswerExportContent, onDismiss: () -> Unit) {
 
     Dialog(onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        ExportPaperSheet(busy, onDismiss) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ExportChoiceCard(strings.text(R.string.ui_question_full_solution_0edff), selected = choice == ExportChoice.FULL, enabled = !busy,
-                    onClick = { choice = ExportChoice.FULL; confirmed = false }, modifier = Modifier.weight(1f))
-                ExportChoiceCard(strings.text(R.string.ui_question_answer_4b1b0), selected = choice == ExportChoice.ANSWER_ONLY,
-                    enabled = !busy && content.finalAnswer.isNotBlank(),
-                    onClick = { choice = ExportChoice.ANSWER_ONLY; confirmed = false }, modifier = Modifier.weight(1f))
+        ExportPaperSheet(busy, onDismiss, proofing = !confirmed) {
+            if (!confirmed) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ExportChoiceCard(strings.text(R.string.ui_question_full_solution_0edff), selected = choice == ExportChoice.FULL, enabled = !busy,
+                        onClick = { choice = ExportChoice.FULL; confirmed = false }, modifier = Modifier.weight(1f))
+                    ExportChoiceCard(strings.text(R.string.ui_question_answer_4b1b0), selected = choice == ExportChoice.ANSWER_ONLY,
+                        enabled = !busy && content.finalAnswer.isNotBlank(),
+                        onClick = { choice = ExportChoice.ANSWER_ONLY; confirmed = false }, modifier = Modifier.weight(1f))
+                }
             }
-            if (content.finalAnswer.isBlank()) Text(strings.text(R.string.ui_no_separate_answer_is_available_export_the_full_solution_67b7a), style = MaterialTheme.typography.bodySmall)
+            if (confirmed) ExportPaperPicker(paper, hasWorld = MogeTheme.world != null, enabled = !busy) { selection ->
+                if (!busy && selection != paper) {
+                    paper = selection
+                    onPaperChange(selection)
+                    render(selection)
+                }
+            }
+            if (!confirmed && content.finalAnswer.isBlank()) Text(strings.text(R.string.ui_no_separate_answer_is_available_export_the_full_solution_67b7a), style = MaterialTheme.typography.bodySmall)
             if (!confirmed) {
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
                     .paperCard(MaterialTheme.colorScheme.surface, MogeTheme.paper.cardStroke, radius = 14.dp)
@@ -212,7 +236,7 @@ fun AnswerExportDialog(content: AnswerExportContent, onDismiss: () -> Unit) {
                         Text(progress, modifier = Modifier.weight(1f))
                         TextButton(onClick = { session.job?.cancel() }) { Text(strings.text(R.string.ui_cancel_4d0b4)) }
                     }
-                } else if (ready == null) Button(onClick = ::render, modifier = Modifier.fillMaxWidth()) { Text(strings.text(R.string.ui_retry_export_a8289)) }
+                } else if (ready == null) Button(onClick = { render() }, modifier = Modifier.fillMaxWidth()) { Text(strings.text(R.string.ui_retry_export_a8289)) }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     androidx.compose.material3.OutlinedButton(enabled = !busy && ready != null,
                         modifier = Modifier.weight(1f).heightIn(min = 52.dp), onClick = {

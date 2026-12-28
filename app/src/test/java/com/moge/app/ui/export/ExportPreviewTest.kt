@@ -5,7 +5,16 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Canvas
 import android.graphics.Paint
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.onAllNodesWithTag
+import com.moge.app.data.prefs.ExportPaperPreferences
+import com.moge.app.data.prefs.ExportPaperTheme
+import com.moge.app.data.prefs.ThemePreferences
+import com.moge.app.data.prefs.ThemeStyle
+import com.moge.app.ui.theme.LocalThemePreferences
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -57,6 +66,47 @@ class ExportPreviewTest {
         compose.waitUntil(5_000) {
             compose.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    @Test @Config(qualifiers = "w390dp-h844dp-mdpi")
+    fun changingPaperOnConfirmedPreviewRegeneratesWithoutAskingForConfirmation() {
+        var preference = ExportPaperPreferences(ExportPaperTheme.CLEAN_WHITE)
+        compose.setContent {
+            CompositionLocalProvider(LocalThemePreferences provides ThemePreferences(ThemeStyle.FRAME)) {
+                MogeTheme(Appearance.CHALK) {
+                    AnswerExportDialog(AnswerExportContent("标题", "题目", answerText = "正文"),
+                        onDismiss = {}, initialPaper = preference, onPaperChange = { preference = it })
+                }
+            }
+        }
+        fun ready() {
+            compose.waitUntil(30_000) {
+                compose.onAllNodesWithTag("export-preview").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("保存全部图片").assertIsEnabled()
+        }
+        compose.onNodeWithTag("export-paper-night").assertDoesNotExist()
+        compose.onNodeWithTag("export-confirm-question").performClick()
+        ready()
+        compose.onNodeWithTag("export-paper-current").performClick()
+        ready()
+        assertEquals(ExportPaperTheme.FOLLOW_CURRENT, preference.theme)
+        compose.onNodeWithTag("export-paper-night").performScrollTo().performClick()
+        ready()
+        assertTrue(preference.night)
+        compose.onNodeWithTag("export-confirm-question").assertDoesNotExist()
+        compose.onNodeWithTag("export-paper-grid").performScrollTo().performClick()
+        ready()
+        assertEquals(ExportPaperTheme.CLASSIC_GRID, preference.theme)
+        compose.onNodeWithTag("export-paper-night").assertDoesNotExist()
+    }
+
+    @Test @Config(qualifiers = "w720dp-h320dp-land-mdpi")
+    fun shortLandscapeCanReachTheConfirmationAction() {
+        compose.setContent { MogeTheme {
+            AnswerExportDialog(AnswerExportContent("标题", "题目", answerText = "正文"), {})
+        } }
+        compose.onNodeWithTag("export-confirm-question").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun `modal paper never borrows the underlying navigation background or title layers`() {

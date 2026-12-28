@@ -1,0 +1,7 @@
+<resources>
+    <string name="export_follow_current">跟随当前主题</string>
+    <string name="export_classic_grid">经典方格纸</string>
+    <string name="export_clean_white">极简白纸</string>
+    <string name="export_paper_night">夜间版</string>
+    <string name="export_preference_unsaved">本次样式生效，但未能记住偏好</string>
+</resources>

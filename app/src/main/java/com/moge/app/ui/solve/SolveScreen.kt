@@ -247,7 +247,10 @@ fun SolveScreen(
     }
     viewer?.let { (paths, index) -> PhotoViewer(paths, index.coerceAtLeast(0), onDismiss = { viewer = null },
         preferProcessed = paths.none { it in state.photos }) }
-    exportContent?.let { content -> AnswerExportDialog(content, onDismiss = { exportContent = null }) }
+    exportContent?.let { content ->
+        AnswerExportDialog(content, onDismiss = { exportContent = null },
+            initialPaper = state.exportPaper, onPaperChange = vm::rememberExportPaper)
+    }
     favorite?.let { target -> FavoriteDialog(target, onDismiss = { favorite = null }, onSaved = { id ->
         savedFavoriteId = id
         favorite = null; vm.showNotice(strings.text(R.string.ui_saved_to_notebook_32992))

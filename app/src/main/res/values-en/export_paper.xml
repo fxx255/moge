@@ -1,0 +1,7 @@
+<resources>
+    <string name="export_follow_current">Use current theme</string>
+    <string name="export_classic_grid">Classic grid</string>
+    <string name="export_clean_white">Plain white</string>
+    <string name="export_paper_night">Dark paper</string>
+    <string name="export_preference_unsaved">Style applied, but your preference could not be saved</string>
+</resources>

@@ -64,13 +64,14 @@ internal suspend fun renderAnswerExport(
     resolver: FigurePathResolver,
     bodyTypeface: Typeface = Typeface.DEFAULT,
     listMarkers: ListMarkerSettings = ListMarkerSettings(),
+    design: ExportPaperDesign? = null,
     onProgress: (String) -> Unit,
 ): ExportResult {
     val files = ExportFiles.create(context)
     try {
         return withContext(Dispatchers.Main.immediate) {
             LatexEngine.init(context)
-            val renderer = NativeExportRenderer(context, files, onProgress, bodyTypeface, listMarkers)
+            val renderer = NativeExportRenderer(context, files, onProgress, bodyTypeface, listMarkers, design = design)
             try {
                 for (part in exportParts(content, choice, com.moge.app.ui.localization.AppStrings(context))) {
                     currentCoroutineContext().ensureActive()
@@ -99,17 +100,23 @@ internal fun exportTextView(
     fontSizePx: Float? = null,
     printLayout: PrintTextLayout? = null,
     preparedMarkdown: Boolean = false,
+    design: ExportPaperDesign? = null,
 ): TextView {
     val print = printLayout != null
     val size = fontSizePx ?: if (heading) 44f * ExportLimits.SCALE else ExportLimits.TEXT_SIZE
+    val ink = if (heading) design?.headingInk ?: EXPORT_TITLE else design?.ink ?: EXPORT_INK
     val view = printLayout?.view(size, markdown) ?: createMarkdownTextView(context,
-        if (heading) EXPORT_TITLE else EXPORT_INK, EXPORT_LINK, selectable = false,
-        fontSizePx = size, bodyTypeface = bodyTypeface, markerColor = listMarkerAccent(false), listMarkers = listMarkers)
+        ink, design?.primary ?: EXPORT_LINK, selectable = false,
+        fontSizePx = size, bodyTypeface = bodyTypeface,
+        markerColor = design?.primary ?: listMarkerAccent(false), listMarkers = listMarkers)
     view.apply {
         includeFontPadding = !print
         setPadding(0, 0, 0, 0)
         setLineSpacing(if (print) ConversationPrintLayout.pt(1.25f).toFloat() else 8f * ExportLimits.SCALE, 1f)
-        if (heading) setTypeface(if (!print && bodyTypeface == Typeface.DEFAULT) Typeface.SERIF else bodyTypeface, Typeface.BOLD)
+        if (heading) {
+            val face = design?.displayFace ?: if (!print && bodyTypeface == Typeface.DEFAULT) Typeface.SERIF else bodyTypeface
+            setTypeface(face, Typeface.BOLD)
+        }
     }
     if (!markdown) view.text = source
     else {
@@ -128,7 +135,7 @@ internal fun exportTextView(
                 require(span is BaselineLatexSpan) { context.getString(R.string.ui_external_markdown_image_kept_as_source_fa547) }
                 val formula = span.drawable.destination
                 require(formula.length <= ExportLimits.FORMULA_CHARS) { context.getString(R.string.ui_formula_too_long_eb69b) }
-                val drawable = JLatexMathDrawable.builder(formula).textSize(view.textSize).color(if (print) Color.BLACK else EXPORT_INK).build()
+                val drawable = JLatexMathDrawable.builder(formula).textSize(view.textSize).color(if (print) Color.BLACK else design?.ink ?: EXPORT_INK).build()
                 span.drawable.initWithKnownDimensions(width, view.textSize)
                 span.drawable.setResult(drawable)
                 // This is a drawable, not an inline formula. External Markdown images have no
@@ -174,6 +181,7 @@ internal class NativeExportRenderer(
     private val bodyTypeface: Typeface,
     private val listMarkers: ListMarkerSettings,
     private val pdfOutput: PdfPageOutput? = null,
+    private val design: ExportPaperDesign? = null,
 ) {
     private val print = pdfOutput != null
     private val printText = if (print) PrintTextLayout(context, bodyTypeface, listMarkers) else null
@@ -197,8 +205,8 @@ internal class NativeExportRenderer(
     private var y = margin
     private val pages = mutableListOf<File>()
     private val warnings = linkedSetOf<String>()
-    private val rule = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (print) Color.LTGRAY else PaperGrid.toArgb(); strokeWidth = if (print) 1.5f else 2f * ExportLimits.SCALE }
-    private val footer = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (print) Color.DKGRAY else InkMuted.toArgb(); textSize = if (print) ConversationPrintLayout.captionSize else 25f * ExportLimits.SCALE; typeface = if (print) Typeface.DEFAULT else Typeface.MONOSPACE
+    private val rule = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (print) Color.LTGRAY else design?.rule ?: PaperGrid.toArgb(); strokeWidth = if (print) 1.5f else 2f * ExportLimits.SCALE }
+    private val footer = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (print) Color.DKGRAY else design?.muted ?: InkMuted.toArgb(); textSize = if (print) ConversationPrintLayout.captionSize else 25f * ExportLimits.SCALE; typeface = if (print) Typeface.DEFAULT else Typeface.MONOSPACE
         if (print) textAlign = Paint.Align.RIGHT }
     private val marginRule = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = EXPORT_MARGIN; strokeWidth = 2f * ExportLimits.SCALE }
     private val gridRule = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = PaperGrid.copy(alpha = 0.48f).toArgb(); strokeWidth = 1f * ExportLimits.SCALE }
@@ -216,8 +224,9 @@ internal class NativeExportRenderer(
         drawings += Drawing(top, bottom, action)
     }
 
-    private fun paper(canvas: Canvas) {
+    private fun paper(canvas: Canvas, actualHeight: Int) {
         if (print) return // PDF pages already have a white paper background.
+        if (design != null) return design.paintPage(canvas, actualHeight)
         canvas.drawColor(EXPORT_PAPER)
         var step = 48f * ExportLimits.SCALE
         while (step < ExportLimits.WIDTH) {
@@ -259,7 +268,7 @@ internal class NativeExportRenderer(
             progress(context.getString(if (pdfOutput != null) R.string.pdf_rendering_page else R.string.ui_encoding_image_1_s_4dee9, pageCount + 1))
             val drawPage: suspend (Canvas, Int, Int) -> Unit = { canvas, top, end ->
                 withContext(Dispatchers.Main.immediate) {
-                    paper(canvas)
+                    paper(canvas, actualHeight)
                     for (drawing in drawings) {
                         if (drawing.bottom > top && drawing.top < end) drawing.draw(canvas)
                     }
@@ -290,7 +299,8 @@ internal class NativeExportRenderer(
                 }
                 val view = exportTextView(context, chunk.source, contentWidth,
                     markdown = part.markdown && !chunk.plain, heading = part.heading, bodyTypeface = bodyTypeface,
-                    listMarkers = listMarkers, warning = ::warning, fontSizePx = fontSize(part.heading), printLayout = printText, preparedMarkdown = print)
+                    listMarkers = listMarkers, warning = ::warning, fontSizePx = fontSize(part.heading),
+                    printLayout = printText, preparedMarkdown = print, design = design)
                 drawText(view, heading = part.heading)
                 yield()
             }
@@ -299,7 +309,7 @@ internal class NativeExportRenderer(
 
     private suspend fun plainNotice(source: String) {
         drawText(exportTextView(context, source, contentWidth, markdown = false, bodyTypeface = bodyTypeface,
-            fontSizePx = fontSize(), printLayout = printText))
+            fontSizePx = fontSize(), printLayout = printText, design = design))
     }
 
     private suspend fun drawText(view: TextView, heading: Boolean = false) {
@@ -311,7 +321,17 @@ internal class NativeExportRenderer(
         val firstCapacity = if (print) remaining.coerceAtLeast(1) else contentHeight
         for (slice in exportViewSlices(view, contentHeight, firstCapacity)) {
             space(slice.height)
-            if (heading && !print) {
+            if (heading && design != null) {
+                val top = y.toFloat()
+                val height = slice.height.toFloat()
+                val title = pageCount == 0 && y == margin
+                val layout = view.layout
+                val width = (0 until layout.lineCount).maxOfOrNull { layout.getLineWidth(it) * slice.scale } ?: 0f
+                val overhang = 14f * ExportLimits.SCALE
+                draw(top - overhang, top + height + overhang) {
+                    design.decorateHeading(it, top, height, width, title)
+                }
+            } else if (heading && !print) {
                 val layout = view.layout
                 for (line in 0 until layout.lineCount) {
                     val baseline = layout.getLineBaseline(line)
@@ -353,6 +373,8 @@ internal class NativeExportRenderer(
             }
             val cellWidth = contentWidth / columns.count()
             // Reuse measured headers. Print repeats them only when the table reaches a new page.
+            // Preserve the row-by-row paper layout only for classic exports.
+            val separateRows = !print && design == null
             var headerOnPage = -1
             val headers = columns.map { column -> cell(table.headers[column], cellWidth) }
             val headerBands = cellBands(headers, contentHeight / 3 - cellPadding * 2)
@@ -379,7 +401,7 @@ internal class NativeExportRenderer(
                 for ((bandIndex, band) in cellBands(cells, capacity).withIndex()) {
                     if (bandIndex > 0 && !print) plainNotice(context.getString(R.string.ui_table_row_continued_remaining_content_187b3))
                     val bandHeight = band.filterNotNull().maxOf { it.height } + cellPadding * 2
-                    val needHeader = !print || headerOnPage != pageCount || bandHeight > remaining
+                    val needHeader = separateRows || headerOnPage != pageCount || bandHeight > remaining || bandIndex > 0 && !print
                     space(bandHeight + if (needHeader) headerHeight else 0)
                     if (needHeader) {
                         for (headerBand in headerBands) drawCells(headers, headerBand, cellWidth, header = true)
@@ -387,10 +409,10 @@ internal class NativeExportRenderer(
                     }
                     drawCells(cells, band, cellWidth, header = false)
                 }
-                if (!print) y += gap
+                if (separateRows) y += gap
                 yield()
             }
-            if (print) y += gap
+            if (!separateRows) y += gap
         }
     }
 
@@ -406,7 +428,7 @@ internal class NativeExportRenderer(
 
     private fun cell(source: String, width: Int): TextView {
         return exportTextView(context, source, width - cellPadding * 2, bodyTypeface = bodyTypeface,
-            listMarkers = listMarkers, warning = ::warning, fontSizePx = fontSize(), printLayout = printText)
+            listMarkers = listMarkers, warning = ::warning, fontSizePx = fontSize(), printLayout = printText, design = design)
     }
 
     private fun cellBands(views: List<TextView>, height: Int): List<List<VerticalSlice?>> {
@@ -417,7 +439,14 @@ internal class NativeExportRenderer(
     private suspend fun drawCells(views: List<TextView>, slices: List<VerticalSlice?>, width: Int, header: Boolean) {
         val height = (slices.filterNotNull().maxOfOrNull { it.height } ?: 1) + cellPadding * 2
         space(height)
-        val background = Paint().apply { color = if (print) { if (header) 0xFFF2F2F2.toInt() else Color.WHITE } else if (header) 0xFFDCE4F7.toInt() else EXPORT_PAPER }
+        val background = Paint().apply {
+            color = when {
+                print -> if (header) 0xFFF2F2F2.toInt() else Color.WHITE
+                design != null -> if (header) design.tableHead else design.surface
+                header -> 0xFFDCE4F7.toInt()
+                else -> EXPORT_PAPER
+            }
+        }
         for ((index, view) in views.withIndex()) {
             val left = margin + index * width
             val rect = RectF(left.toFloat(), y.toFloat(), (left + width).toFloat(), (y + height).toFloat())
@@ -434,7 +463,7 @@ internal class NativeExportRenderer(
     suspend fun image(part: ExportPart.Image, resolver: FigurePathResolver) {
         val resolved = try {
             withContext(Dispatchers.IO) {
-                val path = if (part.generated) resolver.resolve(part.path, false)
+                val path = if (part.generated) resolver.resolve(part.path, design?.night == true)
                     else QuestionPhotoFiles.displayPath(part.path)
                 path?.let { source -> exportImageInfo(source)?.let { source to it } }
             }
@@ -468,13 +497,13 @@ internal class NativeExportRenderer(
         val rect = RectF(left, y.toFloat(), left + width, (y + height).toFloat())
         draw(rect.top - 24f * ExportLimits.SCALE, rect.bottom + 2f * ExportLimits.SCALE) { canvas ->
             val image = image(path)
-            canvas.drawRect(rect, Paint().apply { color = android.graphics.Color.WHITE })
+            canvas.drawRect(rect, Paint().apply { color = design?.surface ?: Color.WHITE })
             canvas.drawBitmap(image, null, rect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
             if (!print) canvas.drawRect(rect, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = PaperExtras.cardStroke.copy(alpha = 0.45f).toArgb()
+                color = design?.rule ?: PaperExtras.cardStroke.copy(alpha = 0.45f).toArgb()
                 style = Paint.Style.STROKE; strokeWidth = 2f * ExportLimits.SCALE
             })
-            if (!print && !part.generated) {
+            if (!print && design == null && !part.generated) {
                 val tape = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = PaperExtras.tape.toArgb() }
                 val tapeWidth = minOf(90f * ExportLimits.SCALE, rect.width())
                 val tapeRect = RectF(rect.centerX() - tapeWidth / 2, rect.top - 8f * ExportLimits.SCALE,

@@ -16,6 +16,7 @@ import com.moge.app.data.db.RequestRepository
 import com.moge.app.data.image.PhotoCropEdit
 import com.moge.app.data.llm.ModelException
 import com.moge.app.data.llm.SnapshotCodec
+import com.moge.app.data.prefs.ExportPaperPreferences
 import com.moge.app.data.prefs.SettingsRepository
 import com.moge.app.domain.ConversationMode
 import com.moge.app.domain.FailureKind
@@ -77,6 +78,7 @@ data class SolveUiState(
     val modeSelectable: Boolean = conversationId == null,
     /** Input and mode restoration must finish before either can be submitted. */
     val draftLoaded: Boolean = true,
+    val exportPaper: ExportPaperPreferences = ExportPaperPreferences(),
 ) {
     val canSend: Boolean
         get() = (input.isNotBlank() || photos.isNotEmpty() || documentPaths.isNotEmpty()) && !generating && !busyElsewhere && !submitting && !importingPhotos &&
@@ -184,6 +186,7 @@ class SolveViewModel @Inject constructor(
                     photos = local.photos,
                     documentPaths = local.documents,
                     answerFirst = prefs.answerFirst,
+                    exportPaper = prefs.exportPaper,
                     keepScreenOnInConversation = prefs.keepScreenOnInConversation,
                     branchPathKey = path.lastOrNull()?.id.orEmpty(),
                     conversationMode = room.conversation?.let { ConversationMode.fromName(it.conversationMode) } ?: drafts.selectedMode.value,
@@ -240,6 +243,16 @@ class SolveViewModel @Inject constructor(
         } catch (error: Exception) {
             notice.value = error.message ?: localizedText.text(R.string.ui_could_not_update_topic_try_again_e210b)
             false
+        }
+    }
+
+    fun rememberExportPaper(value: ExportPaperPreferences) {
+        viewModelScope.launch {
+            try {
+                settings.setExportPaper(value)
+            } catch (_: java.io.IOException) {
+                notice.value = localizedText.text(R.string.export_preference_unsaved)
+            }
         }
     }
 
