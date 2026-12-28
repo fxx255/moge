@@ -390,7 +390,14 @@ object ReplyParser {
         return null
     }
 
-    private fun parsePlot(obj: JsonObject, warnings: MutableList<String>): PlotSpec {
+    private fun axisObject(obj: JsonObject, key: String): JsonObject? {
+        (obj[key] as? JsonObject)?.let { return it }
+        val range = obj[key + "Range"] as? JsonArray ?: return null
+        if (range.size != 2) return null
+        return JsonObject(mapOf("min" to range[0], "max" to range[1]))
+    }
+
+    internal fun parsePlot(obj: JsonObject, warnings: MutableList<String>, preview: Boolean = false): PlotSpec {
         val polar = parsePolarAxes(obj["polar"])
         require(polar == null || obj["voronoi"] == null) { "极坐标图不能使用星座判决域" }
         val voronoi = (obj["voronoi"] as? JsonObject)?.let { geometry ->
@@ -412,15 +419,26 @@ object ReplyParser {
             }.distinct()
             VoronoiSpec(sites, targets, all || allSelection)
         }
-        val seriesArray = obj["series"] as? JsonArray ?: if (voronoi != null) JsonArray(emptyList()) else throw IllegalArgumentException("缺少 series")
+        val xAxis = axisObject(obj, "x")
+        val yAxis = axisObject(obj, "y")
+        val axesReady = preview && (xAxis != null || yAxis != null || polar != null)
+        val seriesArray = obj["series"] as? JsonArray
+            ?: if (voronoi != null || axesReady) JsonArray(emptyList()) else throw IllegalArgumentException("缺少 series")
         val series = seriesArray.take(MAX_SERIES).mapIndexedNotNull { index, element ->
-            parsePlotSeries(element as? JsonObject ?: return@mapIndexedNotNull null, index, polar != null)
+            if (element !is JsonObject) return@mapIndexedNotNull null
+            try {
+                parsePlotSeries(element, index, polar != null)
+            } catch (error: IllegalArgumentException) {
+                // A later expression may still be arriving. Preserve earlier ready series.
+                if (!preview) throw error
+                null
+            }
         }
-        require(series.isNotEmpty() || voronoi != null) { "series 为空" }
+        require(series.isNotEmpty() || voronoi != null || axesReady) { "series 为空" }
         return PlotSpec(
             title = (obj["title"] as? JsonPrimitive)?.contentOrNull.orEmpty().take(80),
-            x = parseAxis(obj["x"] as? JsonObject),
-            y = parseAxis(obj["y"] as? JsonObject),
+            x = parseAxis(xAxis),
+            y = parseAxis(yAxis),
             series = series,
             equalAspect = polar != null || ((obj["equalAspect"] as? JsonPrimitive)?.booleanOrNull ?: (voronoi != null)),
             voronoi = voronoi,

@@ -91,6 +91,19 @@ abstract class FigureImageStore<T>(
     }
 
     /** 是否是本 store 生成的文件路径。 */
+    @Synchronized
+    fun readSpec(storedPath: String): T? {
+        val file = File(storedPath)
+        val key = keyOf(file.name) ?: return null
+        if (file.parentFile != dir()) return null
+        val ledger = File(dir(), "spec_$key.json")
+        if (!ledger.isFile || ledger.length() !in 1L..1_048_576L) return null
+        return try {
+            json.decodeFromString(serializer, ledger.readText())
+        } catch (_: java.io.IOException) { null }
+        catch (_: IllegalArgumentException) { null }
+    }
+
     fun owns(path: String): Boolean = keyOf(File(path).name) != null
 
     /** PNG 占用字节数（台账很小，不计入）。 */

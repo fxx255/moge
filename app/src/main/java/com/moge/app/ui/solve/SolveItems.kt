@@ -4,6 +4,7 @@ import com.moge.app.data.db.ConversationBranches
 import com.moge.app.data.db.MessageEntity
 import com.moge.app.data.db.RequestEntity
 import com.moge.app.data.db.RequestRepository
+import com.moge.app.data.parse.LiveFigureDraft
 import com.moge.app.domain.FailureKind
 import com.moge.app.domain.RequestStatus
 import com.moge.app.runtime.GenerationManager
@@ -51,6 +52,7 @@ sealed interface SolveItem {
         val usageJson: String = "",
         val finalAnswer: String = "",
         val replyToMessageId: String = "",
+        val liveFigures: Map<Int, LiveFigureDraft> = emptyMap(),
         val documentPaths: List<String> = emptyList(),
     ) : SolveItem
 }
@@ -116,6 +118,7 @@ internal fun List<SolveItem>.withLiveAnswer(conversationId: String?, live: Gener
         state = if (live.phase == RequestStatus.PREPARING && live.partialText.isEmpty() && live.reasoning.isBlank())
             AnswerState.PREPARING else AnswerState.STREAMING,
         text = live.partialText, reasoning = live.reasoning, finalAnswer = live.finalAnswer,
+        liveFigures = live.liveFigures,
         startedAtMs = live.startedAtMs, networkStatus = live.networkStatus,
         replyToMessageId = stored.replyToMessageId, documentPaths = stored.documentPaths,
     )

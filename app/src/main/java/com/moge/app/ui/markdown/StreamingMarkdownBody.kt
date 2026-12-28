@@ -23,6 +23,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.moge.app.R
+import com.moge.app.data.parse.LiveFigureDraft
 import com.moge.app.ui.theme.LocalAppTypeface
 import com.moge.app.ui.theme.LocalBodyTextSize
 import com.moge.app.ui.theme.MogeTheme
@@ -38,6 +39,7 @@ internal fun StreamingMarkdownBody(
     streaming: Boolean = true,
     imagePaths: List<String> = emptyList(),
     appendUnreferencedImages: Boolean = true,
+    liveFigures: Map<Int, LiveFigureDraft> = emptyMap(),
     onImageClick: (List<String>, Int) -> Unit = { _, _ -> },
 ) {
     val tokenizer = remember { StreamingMarkdownTokenizer() }
@@ -72,13 +74,22 @@ internal fun StreamingMarkdownBody(
     }
     val seen = remember(answer.body) { mutableSetOf<String>() }
     val segments = remember(answer.body) { splitFigureSegments(answer.body, 512, seen) }
+    // Tool calls arrive before the model writes any anchors. Use the same slot keys
+    // before, during and after anchoring so moving a figure never replays its strokes.
+    val order = remember(segments, liveFigures.keys, streaming, imagePaths.size, appendUnreferencedImages) {
+        if (!appendUnreferencedImages) segments else {
+            val ids = if (streaming) liveFigures.keys.sorted() else (1..imagePaths.size).toList()
+            segments + ids.filter { it.toString() !in seen }.map { FigureSegment("", it - 1) }
+        }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            segments.forEachIndexed { index, segment ->
+            order.forEachIndexed { index, segment ->
                 if (segment.figureIndex != null) {
                     val figure = segment.figureIndex
                     key("figure-$figure") {
                         val path = imagePaths.getOrNull(figure)
-                        StreamingFigureSlot(figure, path, streaming, modifier = markdownReadingBlockModifier("figure:$figure")) {
+                        StreamingFigureSlot(figure, path, streaming, draft = liveFigures[figure + 1],
+                            modifier = markdownReadingBlockModifier("figure:$figure")) {
                             val visibleIndex = imagePaths.take(figure).count(String::isNotBlank)
                             onImageClick(visiblePaths, visibleIndex)
                         }
@@ -103,13 +114,6 @@ internal fun StreamingMarkdownBody(
                     }
                 }
             }
-        if (!streaming && appendUnreferencedImages) imagePaths.forEachIndexed { index, path ->
-            if ((index + 1).toString() !in seen) key("unreferenced-$index") {
-                StreamingFigureSlot(index, path, false, modifier = markdownReadingBlockModifier("figure:$index")) {
-                    onImageClick(visiblePaths, imagePaths.take(index).count(String::isNotBlank))
-                }
-            }
-        }
         DocumentCitationFooter(answer.documents)
     }
 }

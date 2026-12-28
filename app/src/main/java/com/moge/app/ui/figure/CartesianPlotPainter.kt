@@ -219,7 +219,7 @@ internal fun PlotDrawingScope.drawSeries() = with(projection) {
     if (polarClip != null) canvas.clipPath(polarClip)
     spec.series.forEachIndexed { index, series ->
         if (series.style != "marker") drawPolyline(sampled[index],
-            withAlpha(plotColor(series.color, series.colorIndex), (255 * series.opacity).toInt()), series.width, series.style)
+            withAlpha(plotColor(series.color, series.colorIndex), (255 * series.opacity).toInt()), series.width, series.style, index)
     }
     drawDecisionEdges()
     canvas.restoreToCount(seriesSave)

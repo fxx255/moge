@@ -1,6 +1,7 @@
 package com.moge.app.runtime
 
 import com.moge.app.data.llm.GenerationTimer
+import com.moge.app.data.parse.LiveFigureDraft
 import com.moge.app.data.parse.ParsedReply
 import com.moge.app.domain.RequestStatus
 import com.moge.app.runtime.GenerationManager.ActiveState
@@ -55,6 +56,15 @@ internal class GenerationStatusProjection(
         )
     }
 
+    fun figures(offset: Int, drafts: Map<Int, LiveFigureDraft>) = change { state ->
+        val previous = state.liveFigures.filterKeys { it <= offset }
+        val current = drafts.values.associate { draft ->
+            val id = draft.figureId + offset
+            id to draft.copy(figureId = id)
+        }
+        state.copy(liveFigures = previous + current)
+    }
+
     fun opening(text: String) = change { it.copy(finalAnswer = text) }
 
     suspend fun answer(delta: String, partial: String) {
@@ -73,7 +83,7 @@ internal class GenerationStatusProjection(
     fun reset(partial: String, finalAnswer: String) =
         change { it.copy(partialText = partial, answerStarted = false, finalAnswer = finalAnswer) }
 
-    fun completed(text: String) = change { it.copy(partialText = text, phase = RequestStatus.COMPLETED) }
+    fun completed(text: String) = change { it.copy(partialText = text, phase = RequestStatus.COMPLETED, liveFigures = emptyMap()) }
 
     suspend fun notifyCompleted(result: ParsedReply, timer: GenerationTimer, imagePaths: List<String>, finalText: String) {
         events.emit(

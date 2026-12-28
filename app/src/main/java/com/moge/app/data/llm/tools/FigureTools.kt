@@ -1,5 +1,6 @@
 package com.moge.app.data.llm.tools
 
+import com.moge.app.data.parse.LiveFigureDraft
 import com.moge.app.data.parse.ReplyFigure
 import com.moge.app.data.parse.ReplyParser
 import com.moge.app.data.parse.orderedFigures
@@ -19,13 +20,26 @@ internal class FigureTools(scope: CoroutineScope? = null, private val renderer: 
     private val renderQueue = scope?.let { FigureRenderQueue(it, renderer) }
     private val slots = arrayOfNulls<ReplyFigure>(MAX_FIGURES)
     private val attempts = IntArray(MAX_FIGURES)
+    // A correction can be valid JSON but fail at render time. Keep the raw preview
+    // for each of the (at most three) attempts until the render queue settles.
+    private val submitted = mutableMapOf<Int, MutableList<Pair<ReplyFigure, LiveFigureDraft>>>()
+    private val accepted = mutableMapOf<Int, LiveFigureDraft>()
+    val acceptedDrafts: Map<Int, LiveFigureDraft> get() = accepted
     private val providedGuides = mutableSetOf<String>()
     private var highestId = 0
     val figures: List<ReplyFigure> get() = (0 until highestId).map { index ->
         (if (renderQueue != null) renderQueue.figure(index + 1) else slots[index]) ?: ReplyFigure.Missing
     }
 
-    suspend fun awaitRenders() { renderQueue?.awaitAll() }
+    suspend fun awaitRenders() {
+        val queue = renderQueue ?: return
+        queue.awaitAll()
+        for ((id, attempts) in submitted) {
+            val drawn = queue.figure(id)
+            val last = attempts.lastOrNull { it.first == drawn }
+            if (last == null) accepted.remove(id) else accepted[id] = last.second
+        }
+    }
 
     suspend fun execute(name: String, arguments: JsonObject): String {
         currentCoroutineContext().ensureActive()
@@ -57,7 +71,8 @@ internal class FigureTools(scope: CoroutineScope? = null, private val renderer: 
         require(attempts[id - 1]++ < MAX_ATTEMPTS) { "此图已达到3次尝试上限，请保留已有结果并完成文字回答" }
         val spec = arguments["spec"] as? JsonObject ?: error("spec必须是一张图的对象")
         require(spec.toString().length <= 80_000) { "单图参数过长，请使用表达式或专用模板" }
-        val field = when (arguments["type"]?.jsonPrimitive?.content) {
+        val type = arguments["type"]?.jsonPrimitive?.content ?: error("type只支持plot/diagram")
+        val field = when (type) {
             "plot" -> "plots"
             "diagram" -> "diagrams"
             else -> error("type只支持plot/diagram")
@@ -76,6 +91,9 @@ internal class FigureTools(scope: CoroutineScope? = null, private val renderer: 
             currentCoroutineContext().ensureActive()
             slots[id - 1] = figure
         }
+        val draft = LiveFigureDraft(id, type, spec, completed = true)
+        accepted[id] = draft
+        if (renderQueue != null) submitted.getOrPut(id) { mutableListOf() }.add(figure to draft)
         return buildJsonObject {
             put("figure_id", id); put("status", if (renderQueue == null) "ok" else "accepted"); put("anchor", "[[FIGURE:$id]]")
         }

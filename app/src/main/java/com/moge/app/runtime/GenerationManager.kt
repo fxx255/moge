@@ -262,6 +262,7 @@ class GenerationManager @Inject constructor(
         /** Same elapsed-realtime origin for every page observing this attempt. */
         val startedAtMs: Long? = null,
         val networkStatus: com.moge.app.data.llm.NetworkRecoveryStatus? = null,
+        val liveFigures: Map<Int, com.moge.app.data.parse.LiveFigureDraft> = emptyMap(),
     ) {
         val isRunning: Boolean get() = phase?.isInFlight == true || ownsTask
     }

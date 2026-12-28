@@ -10,7 +10,7 @@ import com.moge.app.data.llm.ModelException
 import com.moge.app.data.parse.ReplyParser
 import com.moge.app.data.llm.StreamEvent
 import com.moge.app.data.llm.MonotonicClock
-import com.moge.app.data.parse.ParsedReply
+import com.moge.app.data.parse.LiveFigureDraft
 import com.moge.app.data.db.MogeDatabase
 import com.moge.app.data.db.ConversationEntity
 import com.moge.app.data.db.RequestRepository
@@ -395,6 +395,74 @@ class GenerationManagerTest {
         assertEquals("完成正文必须写进固定回答位置", "你好世界", repository.get(requestId)!!.partialText)
         // 外层 JSON 绝不能进正文。
         assertFalse(db.requestDao().getMessage("a1")!!.content.contains("plan_actions"))
+    }
+
+    @Test
+    fun figureDraftAppearsBeforeProseAndNeverBecomesSavedAnswerText() = runBlocking {
+        val requestId = seed()
+        val draft = LiveFigureDraft(1, "plot",
+            kotlinx.serialization.json.JsonObject(emptyMap()))
+        val published = CompletableDeferred<Unit>()
+        val proceed = CompletableDeferred<Unit>()
+        val complete = """{"reply":"只保留回答"}"""
+        coEvery {
+            modelClient.chatStreaming(any(), any(), any(), any(), any(), any(), any(), any<suspend (StreamEvent) -> Unit>())
+        } coAnswers {
+            val emit = arg<suspend (StreamEvent) -> Unit>(7)
+            emit(StreamEvent.Figures(mapOf(1 to draft)))
+            published.complete(Unit)
+            proceed.await()
+            emit(StreamEvent.Figures(emptyMap()))
+            emit(StreamEvent.AnswerDelta(complete))
+            ReplyParser.parse(complete, normalizeMarkdown = false)
+        }
+        manager.start(request(requestId = requestId), requestId)
+        try {
+            withTimeout(5_000) { published.await() }
+            assertEquals(mapOf(1 to draft), manager.active.value.liveFigures)
+            assertEquals("", manager.active.value.partialText)
+            assertEquals("", repository.get(requestId)!!.partialText)
+        } finally { proceed.complete(Unit) }
+        assertEquals(RequestStatus.COMPLETED.name, awaitTerminal(requestId))
+        assertEquals("只保留回答", db.requestDao().getMessage("a1")!!.content)
+        assertTrue(manager.active.value.liveFigures.isEmpty())
+    }
+
+    @Test
+    fun liveContinuationUsesTheSameSlotNumbersAsTheStoredReply() = runBlocking {
+        val requestId = seed()
+        val released = CompletableDeferred<Unit>()
+        val second = CompletableDeferred<Unit>()
+        var round = 0
+        coEvery {
+            modelClient.chatStreaming(any(), any(), any(), any(), any(), any(), any(), any<suspend (StreamEvent) -> Unit>())
+        } coAnswers {
+            val emit = arg<suspend (StreamEvent) -> Unit>(7)
+            round++
+            val spec = """{"title":"$round","series":[{"expr":"x^$round"}]}"""
+            val draft = LiveFigureDraft(1, "plot", kotlinx.serialization.json.Json.parseToJsonElement(spec)
+                as kotlinx.serialization.json.JsonObject, completed = true)
+            emit(StreamEvent.Figures(mapOf(1 to draft)))
+            val raw = """{"reply":"第$round 轮 [[FIGURE:1]]。","plots":[$spec]}"""
+            emit(StreamEvent.AnswerDelta(raw))
+            if (round == 2) {
+                second.complete(Unit)
+                released.await()
+            }
+            ReplyParser.parse(raw, normalizeMarkdown = false).copy(truncated = round == 1)
+        }
+        manager.start(request(requestId = requestId), requestId)
+        val visible = try {
+            withTimeout(5_000) { second.await() }
+            manager.active.value.also {
+                assertEquals(setOf(1, 2), it.liveFigures.keys)
+                assertEquals(2, it.liveFigures.getValue(2).figureId)
+                assertTrue(it.partialText.contains("第1 轮 [[FIGURE:1]]"))
+                assertTrue(it.partialText.contains("第2 轮 [[FIGURE:2]]"))
+            }.partialText
+        } finally { released.complete(Unit) }
+        assertEquals(RequestStatus.COMPLETED.name, awaitTerminal(requestId))
+        assertEquals(visible, db.requestDao().getMessage("a1")!!.content)
     }
 
     @Test

@@ -244,7 +244,7 @@ internal fun AnswerSheet(
     var expanded by rememberSaveable(item.id) { mutableStateOf(false) }
     // The full lecture owns the figures when it is visible; summary references
     // stay readable without inserting the same figures twice.
-    val summary = if (item.state == AnswerState.COMPLETED && (!foldable || expanded)) {
+    val summary = if ((item.state == AnswerState.COMPLETED && !foldable) || (foldable && expanded)) {
         replaceFigureAnchors(item.finalAnswer) { strings.text(R.string.ui_figure_1_s_a25b7, it.numberText.trimStart('0').ifEmpty { "0" }) }
     } else item.finalAnswer
     val lineProgress = remember(item.id) { Animatable(if (generating && motion) 0f else 1f) }
@@ -277,20 +277,23 @@ internal fun AnswerSheet(
                 style = MaterialTheme.typography.labelLarge,
                 color = if (world == World.Form) MaterialTheme.colorScheme.onPrimary else PaperTextColors.answerLabel)
             if (foldable) StreamingMarkdownBody(summary, streaming = generating, imagePaths = item.figurePaths,
-                appendUnreferencedImages = false, onImageClick = onOpenImages)
+                liveFigures = item.liveFigures, appendUnreferencedImages = generating && !expanded, onImageClick = onOpenImages)
         }
         if (foldable) {
             PaperExplanationFold(expanded, onToggle = { expanded = !expanded }) {
-                if (item.text.isEmpty()) GeneratingHint(strings.text(R.string.ui_preparing_full_solution_9a111))
-                else StreamingMarkdownBody(item.text, streaming = generating, imagePaths = item.figurePaths, onImageClick = onOpenImages)
+                if (item.text.isEmpty() && item.liveFigures.isEmpty()) GeneratingHint(strings.text(R.string.ui_preparing_full_solution_9a111))
+                else StreamingMarkdownBody(item.text, streaming = generating, imagePaths = item.figurePaths,
+                    liveFigures = item.liveFigures, onImageClick = onOpenImages)
             }
             if (generating && !expanded) GeneratingHint(strings.text(R.string.ui_preparing_full_solution_9a111))
-        } else if ((showSummary || item.text.isNotBlank() || item.figurePaths.isNotEmpty()) && !(generating && answerFirst && !hasAnswer)) {
+        } else if (item.liveFigures.isNotEmpty() ||
+            ((showSummary || item.text.isNotBlank() || item.figurePaths.isNotEmpty()) && !(generating && answerFirst && !hasAnswer))) {
             // Continuous reply text needs one native selection surface. Separate
             // TextViews trap both handles at the summary/explanation boundary.
             val readingText = if (showSummary) listOf(summary, item.text)
                 .filter(String::isNotBlank).joinToString("\n\n") else item.text
-            StreamingMarkdownBody(readingText, streaming = generating, imagePaths = item.figurePaths, onImageClick = onOpenImages)
+            StreamingMarkdownBody(if (generating && answerFirst && !hasAnswer) "" else readingText,
+                streaming = generating, imagePaths = item.figurePaths, liveFigures = item.liveFigures, onImageClick = onOpenImages)
         } else if (generating) {
             GeneratingHint(when {
                 answerFirst && !hasAnswer -> strings.text(R.string.ui_generating_answer_1ee41)

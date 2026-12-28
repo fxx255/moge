@@ -58,7 +58,8 @@ class SolveToolClient @Inject constructor(
             if (responses) JsonObject(mapOf("type" to JsonPrimitive("function")) + definition)
             else buildJsonObject { put("type", "function"); put("function", definition) }
         } + (initialPayload["tools"] as? JsonArray).orEmpty())
-        val transport = ToolStreamingTransport(client, protocol)
+        val previews = ToolFigurePreviews(onEvent)
+        val transport = ToolStreamingTransport(client, protocol, previews)
         val reasoning = StringBuilder()
         val citations = mutableListOf<ModelClient.Citation>()
         var searched = false
@@ -102,6 +103,8 @@ class SolveToolClient @Inject constructor(
                     if (bridge == null) onEvent(event) else bridge.accept(event)
                 }
             } catch (error: Exception) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                previews.finishRound(figures.acceptedDrafts)
                 val visible = response.visible(rawRound.toString())
                 val session = currentCoroutineContext()[GenerationNetworkSession]
                 if (isRecoverableNetworkFailure(error) && visible.isNotBlank() && session?.claimContinuation(autoResumeOnNetworkLoss) == true) {
@@ -145,6 +148,7 @@ class SolveToolClient @Inject constructor(
                     else figures.execute(call.name, arguments)
                     transcript += toolOutput(call.id, result, responses)
                 }
+                previews.finishRound(figures.acceptedDrafts)
                 transcript += images
                 pendingReset = pendingReset || output.text.isNotEmpty()
                 if (round + 1 >= maxToolRounds) {
@@ -153,6 +157,7 @@ class SolveToolClient @Inject constructor(
                 }
                 continue
             }
+            previews.finishRound(figures.acceptedDrafts)
             val parsed = response.parse(output.text)
             val needsRecovery = output.text.isBlank() || isPlaceholderReply(parsed.reply) && response.visible(output.text).length < MIN_MEANINGFUL_CHARS
             if (needsRecovery && !recovering) {
@@ -180,6 +185,7 @@ class SolveToolClient @Inject constructor(
             val reply = completed.reply +
                 if (references.isNotEmpty()) "\n\n来源：" + references.distinct().joinToString("；") else ""
             figures.awaitRenders()
+            previews.finishRound(figures.acceptedDrafts)
             val toolFigures = figures.figures.takeIf { it.isNotEmpty() }
             return@coroutineScope ToolSolveResult(completed.copy(
                 reply = reply, rawReasoning = reasoning.toString(), truncated = output.truncated, toolFigures = toolFigures,

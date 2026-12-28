@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import com.moge.app.domain.diagram.*
+import com.moge.app.ui.figure.FigureScene.Phase
 import ru.noties.jlatexmath.JLatexMathDrawable
 import kotlin.math.atan2
 import kotlin.math.sqrt
@@ -40,11 +41,46 @@ object DiagramRenderer {
         val canvas = Canvas(bitmap)
         canvas.drawColor(palette.background)
         canvas.scale(scale, scale)
-        drawText(canvas, DiagramText.layout(layout.title, DiagramTextRole.TITLE, 600f),
-            28f, 28f, DiagramTextRole.TITLE, palette = palette)
+        drawTitle(canvas, layout, palette)
         layout.edges.forEach { drawEdge(canvas, it, palette) }
         drawFeedbackCrossingGaps(canvas, layout.edges, palette)
         layout.nodes.forEach { drawNode(canvas, it, layout.edges, palette) }
+        drawAnnotations(canvas, layout, palette)
+        return bitmap
+    }
+
+    internal fun scene(spec: DiagramSpec, dark: Boolean): FigureScene {
+        val palette = if (dark) DARK else LIGHT
+        if (spec.profile.isCoding() || spec.profile == DiagramLayoutProfile.LFSR || LegacyLfsrAdapter.sequences(spec) != null) {
+            // Specialized encoder templates do not expose routed edges.
+            val image = render(spec, 1280, 1024, dark)
+            return FigureSceneBuilder(image.width.toFloat(), image.height.toFloat(), palette.background, wide = true).apply {
+                layer("encoder", Phase.FRAME) { it.drawBitmap(image, 0f, 0f, null) }
+            }.build()
+        }
+        val layout = DiagramLayout.layout(spec)
+        return FigureSceneBuilder(layout.width, layout.height, palette.background, wide = true).apply {
+            layer("title", Phase.FRAME) { drawTitle(it, layout, palette) }
+            layout.edges.forEachIndexed { index, route ->
+                stroke("wire:$index", index, edgePath(route), edgePaint(route, palette))
+            }
+            if (layout.edges.isNotEmpty()) layer("bridges", Phase.LABEL) {
+                drawFeedbackCrossingGaps(it, layout.edges, palette)
+            }
+            layout.nodes.forEachIndexed { index, box ->
+                val bounds = RectF(box.x - 120, box.y - 80, box.x + box.width + 120, box.y + box.height + 80)
+                layer("node:" + box.node.id, Phase.NODE, index, bounds) { drawNode(it, box, layout.edges, palette) }
+            }
+            layer("labels:" + layout.edges.size, Phase.LABEL) { drawAnnotations(it, layout, palette) }
+        }.build()
+    }
+
+    private fun drawTitle(canvas: Canvas, layout: DiagramLayoutResult, palette: Palette) {
+        drawText(canvas, DiagramText.layout(layout.title, DiagramTextRole.TITLE, 600f),
+            28f, 28f, DiagramTextRole.TITLE, palette = palette)
+    }
+
+    private fun drawAnnotations(canvas: Canvas, layout: DiagramLayoutResult, palette: Palette) {
         layout.annotations.forEach { annotation ->
             val text = DiagramText.layout(annotation.text, DiagramTextRole.LABEL, 100f)
             drawText(canvas, text, annotation.centerX - text.width / 2f,
@@ -63,7 +99,6 @@ object DiagramRenderer {
         layout.edges.forEach {
             drawEdgeLabel(canvas, it, layout.nodes, occupiedLabels, layout.width, layout.height, palette)
         }
-        return bitmap
     }
 
     /** Reserve marker/sign space before choosing edge-label locations. */
@@ -211,17 +246,20 @@ object DiagramRenderer {
     }
 
     private fun drawEdge(canvas: Canvas, route: EdgeRoute, palette: Palette) {
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        canvas.drawPath(edgePath(route), edgePaint(route, palette))
+    }
+
+    private fun edgePaint(route: EdgeRoute, palette: Palette) =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = if (route.edge.dashed) palette.muted else palette.ink
             style = Paint.Style.STROKE; strokeWidth = 1.6f
             if (route.edge.dashed) pathEffect = android.graphics.DashPathEffect(floatArrayOf(6f, 4f), 0f)
         }
-        val path = Path().apply {
+
+    private fun edgePath(route: EdgeRoute) = Path().apply {
         route.points.forEachIndexed { index, point ->
-                if (index == 0) moveTo(point.x, point.y) else lineTo(point.x, point.y)
-            }
+            if (index == 0) moveTo(point.x, point.y) else lineTo(point.x, point.y)
         }
-        canvas.drawPath(path, paint)
     }
 
     /** A dashed feedback wire passing a solid control feed is not a junction. */

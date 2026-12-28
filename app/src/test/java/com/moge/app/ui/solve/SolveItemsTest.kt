@@ -16,6 +16,18 @@ class SolveItemsTest {
     private fun buildSolveItems(id: String?, messages: List<MessageEntity>, requests: List<RequestEntity>, active: ActiveState) =
         storedSolveItems(messages, requests).withLiveAnswer(id, active)
 
+    @Test fun onlyTheOwnedAnswerCanShowPreviewInk() {
+        val draft = com.moge.app.data.parse.LiveFigureDraft(1, "plot", kotlinx.serialization.json.JsonObject(emptyMap()))
+        val live = ActiveState(conversationId = "c", phase = RequestStatus.RUNNING, answerMessageId = "a2",
+            liveFigures = mapOf(1 to draft))
+        val items = storedSolveItems(listOf(user("u"), answer("a1"), user("u2"), answer("a2")), emptyList())
+        val view = items.withLiveAnswer("c", live).filterIsInstance<SolveItem.Answer>()
+        assertTrue(view.first().liveFigures.isEmpty())
+        assertEquals(draft, view.last().liveFigures[1])
+        assertEquals(items, items.withLiveAnswer("other", live))
+        assertEquals(items, items.withLiveAnswer("c", live.copy(phase = RequestStatus.CANCELLED)))
+    }
+
     @Test fun `release cannot carry live text across retry interruption or a fresh subscription`() {
         val running = request("a", RequestStatus.RUNNING)
         val ink = ActiveState(conversationId = "c", requestId = running.requestId, attemptId = running.attemptId,

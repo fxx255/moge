@@ -21,6 +21,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.moge.app.ui.figure.FigureMinimumWidth
+import com.moge.app.ui.figure.FigurePlayback
+import com.moge.app.ui.figure.LiveFigureCanvas
+import com.moge.app.ui.figure.rememberReplayLoader
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -52,9 +59,7 @@ import java.io.File
  * 渲染另一份变体，PNG 被清理后也能原样重画。默认实现原样返回，便于预览和测试。
  * 会做文件 IO 和渲染，只能在后台线程调用。
  */
-fun interface FigurePathResolver {
-    fun resolve(storedPath: String, dark: Boolean): String?
-}
+typealias FigurePathResolver = com.moge.app.data.figure.FigurePathResolver
 
 val LocalFigurePathResolver = staticCompositionLocalOf {
     FigurePathResolver { path, _ -> path.takeIf { File(it).let { f -> f.isFile && f.length() > 0 } } }
@@ -73,16 +78,28 @@ internal fun InlineFigure(
     onClick: () -> Unit,
     number: Int? = null,
     placeholderHeight: androidx.compose.ui.unit.Dp = 110.dp,
+    handoff: FigurePlayback? = null,
+    onDisplayed: () -> Unit = {},
 ) {
     val strings = rememberAppStrings()
     val dark = MogeTheme.paper.isChalk
     val resolver = LocalFigurePathResolver.current
     val photoRevision by PhotoEdits.revision.collectAsStateWithLifecycle()
     val imageKey = FigureImageKey(path, dark, photoRevision, resolver)
+    val motion = MogeTheme.motionEnabled && !MogeTheme.enhancedContrast
+    var revealed by rememberSaveable(path) { mutableStateOf(false) }
+    val loadReplay = rememberReplayLoader()
     key(imageKey) {
+        var replay by remember { mutableStateOf<FigurePlayback?>(null) }
+        LaunchedEffect(replay, motion) {
+            if (motion) replay?.play() else replay = null
+        }
         var decodeAttempt by remember { mutableIntStateOf(0) }
         val cached = remember { FigureImageCache.peek(imageKey) }
         val loaded by produceState(cached, decodeAttempt) {
+            if (!revealed && decodeAttempt == 0 && handoff == null && motion && cached == null) {
+                replay = loadReplay(resolver, path)
+            }
             if (value == null) value = try {
                 FigureImageCache.load(imageKey)
             } catch (cancelled: CancellationException) {
@@ -99,7 +116,7 @@ internal fun InlineFigure(
         BoxWithConstraints(Modifier.fillMaxWidth().zIndex(FIGURE_Z_INDEX)) {
             val geometry = loaded?.geometry ?: FigureImageCache.geometry(imageKey)
             val loadingHeight = geometry?.let {
-                val canvasWidth = if (it.scrolls) maxOf(maxWidth, DIAGRAM_MIN_INLINE_WIDTH) else maxWidth
+                val canvasWidth = if (it.scrolls) maxOf(maxWidth, FigureMinimumWidth) else maxWidth
                 canvasWidth * (it.height.toFloat() / it.width)
             } ?: placeholderHeight
             Column(
@@ -108,7 +125,10 @@ internal fun InlineFigure(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 val figure = loaded
-                if (figure == null) {
+                val ink = handoff ?: replay.takeIf { motion }
+                if (ink != null && (motion && !ink.finished || figure == null && decodeAttempt < DECODE_RETRY_MAX)) {
+                    LiveFigureCanvas(ink, label, onClick)
+                } else if (figure == null) {
                     FigurePlaceholder(
                         text = if (decodeAttempt < DECODE_RETRY_MAX) strings.text(R.string.ui_loading_chart_64b19) else strings.text(R.string.ui_chart_unavailable_a3291),
                         label = label,
@@ -116,15 +136,14 @@ internal fun InlineFigure(
                         height = loadingHeight,
                     )
                 } else {
+                    LaunchedEffect(figure) {
+                        replay = null
+                        revealed = true
+                        onDisplayed()
+                    }
                     FigureImage(figure, label, onClick)
                 }
-                if (number != null) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFamily),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                if (number != null) FigureCaption(label)
             }
         }
     }
@@ -158,14 +177,14 @@ private fun FigureImage(figure: LoadedFigure, label: String, onClick: () -> Unit
         // 宽框图塞进手机宽度会小到看不清：保留一个可读的最小画布，放不下就横向滚动。
         // 先量出有限的视口宽度再挂 horizontalScroll，后者会给子项无限宽。
         BoxWithConstraints(Modifier.fillMaxWidth().then(frame)) {
-            val viewport = maxWidth.takeIf { it.value.isFinite() && it.value > 0f } ?: DIAGRAM_MIN_INLINE_WIDTH
+            val viewport = maxWidth.takeIf { it.value.isFinite() && it.value > 0f } ?: FigureMinimumWidth
             Box(Modifier.width(viewport).excludePageSwipe().horizontalScroll(rememberScrollState())) {
                 Image(
                     bitmap = image,
                     contentDescription = label,
                     contentScale = ContentScale.FillWidth,
                     modifier = Modifier
-                        .width(maxOf(viewport, DIAGRAM_MIN_INLINE_WIDTH))
+                        .width(maxOf(viewport, FigureMinimumWidth))
                         .clickable(onClickLabel = strings.text(R.string.ui_enlarge_1_s_64a28, label)) { onClick() },
                 )
             }
@@ -203,7 +222,12 @@ internal fun FailedFigureHint(index: Int) {
  */
 internal const val FIGURE_Z_INDEX = 1f
 
-private val DIAGRAM_MIN_INLINE_WIDTH = 520.dp
+@Composable
+internal fun FigureCaption(label: String) {
+    Text(label, style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFamily),
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
 private const val DECODE_RETRY_MAX = 3
 private const val DECODE_RETRY_DELAY_MS = 600L
 

@@ -103,6 +103,11 @@ class SolveToolClientTest {
         assertEquals(3, payloads.size); assertEquals(3, samples.size)
         assertTrue(result.reply.orderedFigures()[0] is ReplyFigure.Diagram)
         assertTrue(result.reply.orderedFigures()[1] is ReplyFigure.Plot)
+        val previews = events.filterIsInstance<StreamEvent.Figures>().last().drafts
+        assertEquals(setOf(1, 2), previews.keys)
+        assertTrue(previews.values.all { it.completed })
+        assertEquals("diagram", previews.getValue(1).type)
+        assertEquals("plot", previews.getValue(2).type)
         val third = payloads.last()["messages"]!!.jsonArray.map { it.jsonObject }
         assertEquals("tool planning", third.last { it["role"]?.jsonPrimitive?.content == "assistant" }["reasoning_content"]!!.jsonPrimitive.content)
         val results = third.filter { it["role"]?.jsonPrimitive?.content == "tool" }.takeLast(2)

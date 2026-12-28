@@ -20,6 +20,7 @@ internal class ToolRoundDecoder(
     private val protocol: AiApiProtocol,
     private val onEvent: suspend (StreamEvent) -> Unit,
     private val onUsage: (UsageSample?) -> Unit,
+    private val previews: ToolFigurePreviews,
 ) {
     private val responses = protocol == AiApiProtocol.RESPONSES
     private val text = StringBuilder()
@@ -87,8 +88,10 @@ internal class ToolRoundDecoder(
             val key = call["index"]?.jsonPrimitive?.intOrNull ?: index
             val old = chatCalls[key]
             val function = call["function"] as? JsonObject ?: JsonObject(emptyMap())
-            chatCalls[key] = JsonObject(old.orEmpty() + call + ("function" to
-                if (delta == null) function else mergeFragments(old?.get("function") as? JsonObject, function, setOf("arguments", "name"))))
+            val merged = if (delta == null) function
+                else mergeFragments(old?.get("function") as? JsonObject, function, setOf("arguments", "name"))
+            chatCalls[key] = JsonObject(old.orEmpty() + call + ("function" to merged))
+            if (delta != null) previews.fragment(key, merged)
         }
     }
 
@@ -108,9 +111,11 @@ internal class ToolRoundDecoder(
             "response.function_call_arguments.delta" -> {
                 progress = true
                 val index = root["output_index"]?.jsonPrimitive?.intOrNull ?: error("工具调用缺少output_index")
-                items[index] = mergeFragments(items[index], buildJsonObject {
+                val merged = mergeFragments(items[index], buildJsonObject {
                     put("arguments", root["delta"]?.jsonPrimitive?.contentOrNull.orEmpty())
                 }, setOf("arguments"))
+                items[index] = merged
+                previews.fragment(index, merged)
             }
             "response.function_call_arguments.done" -> {
                 progress = true

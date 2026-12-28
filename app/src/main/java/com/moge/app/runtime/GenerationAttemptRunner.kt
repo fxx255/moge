@@ -123,7 +123,7 @@ internal class GenerationAttemptRunner(
 
         while (!shouldStop) {
             val resuming = firstRound && request.continuationText.isNotBlank()
-            val (reply, streamedReply) = streamRound(confirmedText, firstRound, resuming)
+            val (reply, streamedReply) = streamRound(confirmedText, firstRound, resuming, accumulatedFigures.size)
             lastResult = reply
             val figures = reply.orderedFigures()
             var part = response.reconcile(streamedReply, reply.reply)
@@ -187,6 +187,7 @@ internal class GenerationAttemptRunner(
         confirmedText: String,
         firstRound: Boolean,
         resuming: Boolean,
+        figureOffset: Int,
     ): Round = with(persistence) {
         // 每一轮使用独立解码器，不让上一轮的 JSON 状态或回调污染续写。
         val decoder = response.streamDecoder()
@@ -205,6 +206,7 @@ internal class GenerationAttemptRunner(
                 ChatMessage("user", response.continuationInstruction)
         }
         val roundText = StringBuilder()
+        var hasLiveFigures = false
         val reply = modelClient.chatStreaming(
             messages = history,
             solveMode = request.solveMode,
@@ -217,6 +219,10 @@ internal class GenerationAttemptRunner(
             policy = request.policy,
         ) { event ->
             when (event) {
+                is StreamEvent.Figures -> {
+                    hasLiveFigures = event.drafts.isNotEmpty()
+                    status.figures(figureOffset, event.drafts)
+                }
                 is StreamEvent.ReasoningDelta -> {
                     timer.markReasoning()
                     status.reasoning(event.text)
@@ -240,7 +246,12 @@ internal class GenerationAttemptRunner(
                         partial = if (request.continuationText.isNotEmpty()) {
                             mergeContinuation(confirmedText, roundText.toString())
                         } else confirmedText + roundText
-                        status.answer(delta, partial)
+                        // The tool restarts numbering on a continuation. Only shift this round's
+                        // anchors for display, never echoed prose or the raw continuation buffer.
+                        val visible = if (hasLiveFigures && figureOffset > 0 && partial.startsWith(confirmedText)) {
+                            confirmedText + offsetFigureAnchors(partial.drop(confirmedText.length), figureOffset)
+                        } else partial
+                        status.answer(delta, visible)
                     }
                     checkpoint(opening.isNotEmpty(), delta.isNotEmpty())
                 }

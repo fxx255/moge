@@ -14,6 +14,7 @@ internal class PlotDrawingScope(
     private val density: Float,
     val theme: PlotBitmapRenderer.Theme,
     val annotations: PlotAnnotationPainter,
+    private val recording: FigureSceneBuilder? = null,
 ) {
     val plotBounds = with(projection) { RectF(drawX, drawY, drawX + drawW, drawY + drawH) }
     val polarClip = projection.polarViewport?.let {
@@ -30,6 +31,7 @@ internal class PlotDrawingScope(
         color: Int,
         width: Float,
         style: String,
+        index: Int = 0,
     ) {
         linePaint.color = color
         linePaint.strokeWidth = dp(width)
@@ -46,6 +48,10 @@ internal class PlotDrawingScope(
             }
             val px = projection.sx(x)
             val py = projection.sy(y)
+            if (!px.isFinite() || !py.isFinite()) {
+                started = false
+                continue
+            }
             if (!started) {
                 path.moveTo(px, py)
                 started = true
@@ -53,7 +59,8 @@ internal class PlotDrawingScope(
                 path.lineTo(px, py)
             }
         }
-        canvas.drawPath(path, linePaint)
+        if (recording != null) recording.stroke("series:$index", index, path, linePaint, plotBounds, polarClip, pts.size)
+        else canvas.drawPath(path, linePaint)
         linePaint.pathEffect = null
     }
 

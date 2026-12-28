@@ -11,7 +11,11 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
 /** One session's streaming transport. Only explicit pre-generation parameter rejections are retried. */
-internal class ToolStreamingTransport(private val client: OkHttpClient, private val protocol: AiApiProtocol) {
+internal class ToolStreamingTransport(
+    private val client: OkHttpClient,
+    private val protocol: AiApiProtocol,
+    private val previews: ToolFigurePreviews,
+) {
     private data class ParameterChange(val original: JsonElement?, val replacement: JsonElement?)
     private val changes = mutableMapOf<String, ParameterChange>()
 
@@ -50,7 +54,7 @@ internal class ToolStreamingTransport(private val client: OkHttpClient, private 
                     "模型接口返回 HTTP ${response.code}：${response.body?.string().orEmpty().take(2048)}", rejectedHttpStatus = response.code,
                 )
                 val body = response.body ?: throw ModelException(ModelException.Kind.INVALID_RESPONSE, "模型接口没有返回响应体")
-                val decoder = ToolRoundDecoder(protocol, onEvent, usage::accept)
+                val decoder = ToolRoundDecoder(protocol, onEvent, usage::accept, previews)
                 val progress = GenerationProgressWatchdog()
                 var sawEvent = false
                 var done = false

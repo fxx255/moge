@@ -53,6 +53,7 @@ sealed interface StreamEvent {
     data class ReasoningDelta(val text: String) : StreamEvent
     data class AnswerDelta(val text: String) : StreamEvent
     data object AnswerReset : StreamEvent
+    data class Figures(val drafts: Map<Int, com.moge.app.data.parse.LiveFigureDraft>) : StreamEvent
 }
 
 /**

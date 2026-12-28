@@ -44,7 +44,7 @@ internal class ContinuationStreamBridge(
                 show(mergeContinuation(prefix, text.toString()))
             }
             StreamEvent.AnswerReset -> { decoder.reset(); text.setLength(0); show(prefix) }
-            is StreamEvent.ReasoningDelta -> emit(event)
+            is StreamEvent.ReasoningDelta, is StreamEvent.Figures -> emit(event)
         }
     }
 

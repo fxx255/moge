@@ -1,6 +1,6 @@
 package com.moge.app.data.figure
 
-import com.moge.app.ui.markdown.FigurePathResolver
+import com.moge.app.data.parse.ReplyFigure
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -14,6 +14,12 @@ class StoredFigureResolver @Inject constructor(
     private val plots: PlotImageStore,
     private val diagrams: DiagramImageStore,
 ) : FigurePathResolver {
+
+    override fun readSpec(storedPath: String): ReplyFigure? = when {
+        plots.owns(storedPath) -> plots.readSpec(storedPath)?.let(ReplyFigure::Plot)
+        diagrams.owns(storedPath) -> diagrams.readSpec(storedPath)?.let(ReplyFigure::Diagram)
+        else -> null
+    }
 
     override fun resolve(storedPath: String, dark: Boolean): String? = when {
         plots.owns(storedPath) -> plots.resolve(storedPath, dark)
