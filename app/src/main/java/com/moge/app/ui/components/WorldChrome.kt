@@ -25,10 +25,12 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.moge.app.R
 import com.moge.app.ui.theme.MogeTheme
 import com.moge.app.ui.theme.World
 
@@ -44,8 +46,20 @@ internal fun worldPageBrush(world: World?): Brush? {
 }
 
 @Composable
-internal fun Modifier.worldPage(world: World): Modifier = worldPageBrush(world)?.let { background(it) }
-    ?: background(MaterialTheme.colorScheme.background)
+internal fun paperFibre(world: World?): Brush? {
+    if (world != World.Garden || MogeTheme.enhancedContrast) return null
+    val paper = ImageBitmap.imageResource(R.drawable.world_garden_fibre)
+    return remember(paper) { ShaderBrush(ImageShader(paper, TileMode.Repeated, TileMode.Repeated)) }
+}
+
+internal const val FibreOpacity = .039f
+
+@Composable
+internal fun Modifier.worldPage(world: World): Modifier {
+    val page = worldPageBrush(world)?.let { background(it) } ?: background(MaterialTheme.colorScheme.background)
+    val fibre = paperFibre(world) ?: return page
+    return page.background(fibre, alpha = FibreOpacity)
+}
 
 @Composable
 internal fun Modifier.worldHeaderRule(home: Boolean = false): Modifier {

@@ -331,27 +331,29 @@ private fun AnswerHeader(item: SolveItem.Answer, conversationMode: ConversationM
 private fun ScratchPad(answerId: String, reasoning: String, thinking: Boolean, elapsedMs: Long) {
     val strings = rememberAppStrings()
     var expanded by rememberSaveable(answerId) { mutableStateOf(false) }
+    val world = MogeTheme.world
     val elapsedSec = elapsedMs / 1000
     val label = if (thinking) strings.text(R.string.ui_drafting_1_ss_352e8, elapsedSec) else strings.text(R.string.ui_draft_1_ss_0ecde, elapsedSec)
     Column(
         Modifier
             .fillMaxWidth()
             .testTag("answer-scratch-pad")
-            .background(MogeTheme.paper.scratch, RoundedCornerShape(6.dp))
-            .dashedBorder(MaterialTheme.colorScheme.outline)
+            .then(if (world == null) Modifier.background(MogeTheme.paper.scratch, RoundedCornerShape(6.dp))
+                .dashedBorder(MaterialTheme.colorScheme.outline) else Modifier.worldScratchPad(world))
             .then(if (MogeTheme.motionEnabled) Modifier.animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)) else Modifier)
             .clickable(role = Role.Button, onClickLabel = if (expanded) strings.text(R.string.ui_hide_draft_6ffaf) else strings.text(R.string.ui_show_draft_a5e97)) {
                 expanded = !expanded
             }
             .semantics { stateDescription = if (expanded) strings.text(R.string.ui_expanded_fa83a) else strings.text(R.string.ui_collapsed_c8f3d) }
             .heightIn(min = 48.dp)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = if (world == null) 12.dp else 16.dp, vertical = if (world == null) 10.dp else 12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
             label,
-            style = MaterialTheme.typography.labelLarge.copy(fontFamily = MonoFamily),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = if (world == null) MaterialTheme.typography.labelLarge.copy(fontFamily = MonoFamily)
+                else MaterialTheme.typography.labelLarge,
+            color = if (world == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.secondary,
         )
         Text(
             text = if (expanded) reasoning else reasoning.takeLast(SCRATCH_TAIL_CHARS).replace('\n', ' '),
@@ -372,7 +374,9 @@ private fun GeneratingHint(text: String) {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.liveRegion(),
     ) {
-        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+        val world = MogeTheme.world
+        if (world == null) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+        else WorldGeneratingIndicator(world)
         Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

@@ -132,6 +132,7 @@ internal fun PaperNavigationLayers(content: @Composable () -> Unit) {
     val world = MogeTheme.world
     val background = MaterialTheme.colorScheme.background
     val pageBrush = worldPageBrush(world)
+    val fibre = paperFibre(world)
     val line = PaperHeaderColors.outline
     val shadow = PaperHeaderColors.shadow
     Box(Modifier.fillMaxSize()
@@ -141,6 +142,7 @@ internal fun PaperNavigationLayers(content: @Composable () -> Unit) {
                 record {
                     drawRect(background)
                     if (world == null) drawPaperGrid(paper.grid) else pageBrush?.let { drawRect(it) }
+                    if (fibre != null) drawRect(fibre, alpha = FibreOpacity)
                 }
             }
             onDrawWithContent {

@@ -10,59 +10,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
-import androidx.compose.ui.res.imageResource
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
-import com.moge.app.R
-import kotlin.math.cos
-import kotlin.math.roundToInt
 import kotlin.math.sin
-
-private fun chartScale(height: Float, wide: Boolean) = if (wide) height * .94f / 720 else height / 844
-
-@Composable
-internal fun CelestialMap(dark: Boolean, wide: Boolean, phase: FloatState?) {
-    // The engraved plate is an alpha mask of the approved SVG. Tint it once per draw, not per star.
-    val chart = ImageBitmap.imageResource(R.drawable.world_atlas)
-    val accent = MaterialTheme.colorScheme.secondary
-    val brass = ColorFilter.tint(accent)
-    Canvas(Modifier.fillMaxSize()) {
-        val w = size.width; val h = size.height
-        drawRect(if (dark) Brush.radialGradient(listOf(Color(0xFF1F3A5B), Color(0xFF0B1932), Color(0xFF050D1F)),
-            center = Offset(.3f * w, .6f * h), radius = h * .78f)
-        else Brush.radialGradient(listOf(Color(0xFFFBFCFF), Color(0xFFEBF0F9), Color(0xFFDCE7F5)), radius = h * .66f))
-        val scale = chartScale(h, wide)
-        val width = (1020 * scale).roundToInt(); val height = (844 * scale).roundToInt()
-        drawImage(chart, dstSize = IntSize(width, height),
-            dstOffset = IntOffset(((w - width) / 2).roundToInt(), ((h - height) / 2).roundToInt()),
-            colorFilter = brass, filterQuality = FilterQuality.Medium)
-        if (wide) {
-            val sky = if (dark) Color(0xFF0B1932) else Color(0xFFEBF0F9)
-            drawRect(Brush.verticalGradient(0f to sky, .07f to sky, .16f to sky.copy(alpha = 0f),
-                .84f to sky.copy(alpha = 0f), .97f to sky))
-        }
-    }
-    if (phase == null) return
-    Canvas(Modifier.fillMaxSize().graphicsLayer { }) {
-        // Follow the engraved rings without rotating the labels or crossing the greeting.
-        val unit = chartScale(size.height, wide)
-        val turn = phase.floatValue * FullTurn
-        fun satellite(orbit: Int, angle: Float, radius: Float) {
-            for (i in 18 downTo 0) {
-                val theta = angle - i * .014f
-                val point = center + Offset(cos(theta), sin(theta)) * (unit * orbit)
-                val fade = 1f - i / 19f
-                drawCircle(accent, unit * radius * fade, point, alpha = fade * .75f)
-                if (i == 0) {
-                    drawCircle(accent, unit * radius * 2.4f, point, alpha = .17f)
-                    drawCircle(if (dark) Color.White else accent, unit * radius * .8f, point)
-                }
-            }
-        }
-        satellite(168, turn - .7f, 3.6f)
-        satellite(256, turn + 2.4f, 2.8f)
-    }
-}
 
 @Composable
 internal fun CompositionPoster(dark: Boolean, wide: Boolean, phase: FloatState?) {
@@ -85,9 +33,17 @@ internal fun CompositionPoster(dark: Boolean, wide: Boolean, phase: FloatState?)
         drawRect(gold, Offset(seam, top), Size(w - seam, base - top))
         val corner = w - seam
         drawArc(ink, 90f, 90f, true, Offset(seam, top - corner), Size(corner * 2, corner * 2))
-        val disk = if (wide) Offset(seam, h * .696f) else Offset(w * .936f, h * .27f)
+    }
+    Canvas(Modifier.fillMaxSize().graphicsLayer { }) {
+        val w = size.width
+        val h = size.height
+        val unit = posterUnit(w, h)
+        val beat = (phase?.floatValue ?: 0f) * FullTurn
+        val rise = 7f * unit * sin(beat)
+        val disk = if (wide) Offset(w * .779f, h * .696f + rise) else Offset(w * .936f, h * .27f + rise)
         drawCircle(red, unit * (if (wide) 174 else 127), disk)
-        val triangle = disk + Offset(if (wide) 31 * unit else -36 * unit, if (wide) 0f else -5 * unit)
+        val inset = (if (wide) 31f else -36f) + 5.5f * sin(beat * 2f)
+        val triangle = disk + Offset(inset * unit, if (wide) 0f else -5 * unit)
         drawPath(Path().apply {
             moveTo(triangle.x, triangle.y - unit * 51); lineTo(triangle.x, triangle.y + unit * 51)
             lineTo(triangle.x - unit * (if (wide) 55 else 46), triangle.y); close()

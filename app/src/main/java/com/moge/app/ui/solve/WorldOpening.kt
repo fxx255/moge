@@ -6,7 +6,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -16,18 +15,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -51,7 +46,7 @@ internal fun WorldOpening(mode: ConversationMode, active: Boolean = true) {
         if (maxWidth <= 0.dp || maxHeight <= 0.dp) return@BoxWithConstraints
         // A portrait tablet can already fit a side-by-side composition.
         val aspect = maxWidth / maxHeight
-        val phase = rememberOpeningPhase(world, active)
+        val phase = if (MogeTheme.enhancedContrast) null else rememberOpeningPhase(world, active)
         val wide = when (world) {
             World.Garden, World.Tide, World.Port -> aspect >= .73f
             else -> aspect > 1f
@@ -59,37 +54,7 @@ internal fun WorldOpening(mode: ConversationMode, active: Boolean = true) {
         when (world) {
             World.Orbit -> CelestialMap(dark, wide, phase)
             World.Form -> CompositionPoster(dark, wide, phase)
-            World.Port -> PixelHarbor(dark, phase)
-            World.Garden, World.Tide -> {
-                val garden = world == World.Garden
-                val scene = if (garden) {
-                    if (dark) R.drawable.world_garden_night else R.drawable.world_garden_day
-                } else {
-                    if (dark) R.drawable.world_tide_night else R.drawable.world_tide_day
-                }
-                val paper = when {
-                    garden -> if (dark) Color(0xFF06261E) else Color(0xFFFFF2D9)
-                    dark -> Color(0xFF03132E)
-                    else -> Color(0xFFCCE3FF)
-                }
-                // Limit magnification by height even in a very wide multi-window layout.
-                val width = if (wide) minOf(maxWidth * .69f, maxHeight * .8f) else maxWidth
-                if (wide) Spacer(Modifier.matchParentSize().background(paper))
-                val artwork = ImageBitmap.imageResource(scene)
-                val bias = if (!wide) -.35f else if (garden) .14f else .24f
-                val panel = Modifier.fillMaxHeight().width(width).align(Alignment.CenterEnd)
-                Image(artwork, null, panel.drawWithContent {
-                        drawContent()
-                        if (wide) drawRect(Brush.horizontalGradient(listOf(paper, paper.copy(alpha = 0f)),
-                            endX = size.width * if (garden) .42f else .32f))
-                    },
-                    alignment = BiasAlignment(0f, bias),
-                    contentScale = ContentScale.Crop, filterQuality = FilterQuality.High)
-                if (phase != null) {
-                    if (garden) GardenLights(panel, dark, wide, phase)
-                    else TideHighlights(panel, artwork, bias, dark, phase)
-                }
-            }
+            World.Garden, World.Tide, World.Port -> IllustratedOpening(world, dark, wide, phase)
         }
         if (maxHeight < 310.dp) return@BoxWithConstraints
         val split = world == World.Form || world == World.Garden
@@ -104,6 +69,8 @@ internal fun WorldOpening(mode: ConversationMode, active: Boolean = true) {
         val top = when {
             world == World.Orbit -> 0f
             world == World.Port && aspect >= .66f && aspect < .95f -> .13f
+            wide && world == World.Garden && aspect < 1.21f -> .16f
+            wide && world == World.Tide && aspect < 1.12f -> .152f
             wide && world == World.Port -> .29f
             wide -> .31f
             world == World.Port -> .26f

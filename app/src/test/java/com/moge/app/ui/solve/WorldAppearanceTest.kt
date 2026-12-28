@@ -35,6 +35,7 @@ import com.moge.app.ui.settings.ThemeStylePicker
 import com.moge.app.ui.theme.LocalPaperMotionEnabled
 import com.moge.app.ui.theme.LocalThemePreferences
 import com.moge.app.ui.theme.MogeTheme
+import com.moge.app.ui.theme.World
 import java.io.File
 import java.time.Instant
 import org.junit.Assert.assertEquals
@@ -152,6 +153,9 @@ class WorldAppearanceTest {
                 val second = pixels()
                 val label = compose.onNodeWithTag("world-greeting").fetchSemanticsNode().boundsInRoot
                 var changes = 0
+                var harborSky = 0
+                var harborWater = 0
+                var movingDials = 0
                 for (i in first.indices) {
                     if (first[i] == second[i]) continue
                     changes++
@@ -160,13 +164,64 @@ class WorldAppearanceTest {
                     if (x >= label.left && x < label.right && y >= label.top && y < label.bottom) {
                         throw AssertionError("Greeting changed in $theme $day at ($x, $y), bounds $label")
                     }
-                    if (theme == ThemeStyle.KEYIN) assertTrue(y > 440 && x < 800)
+                    if (theme == ThemeStyle.KEYIN) {
+                        if (y > 435) harborWater++ else harborSky++
+                    }
+                    if (theme == ThemeStyle.FRAME) {
+                        val radius = kotlin.math.hypot(x - root.width * .5f, y - root.height * .5f)
+                        if (radius in 275f..290f) movingDials++
+                    }
                 }
                 assertTrue("$theme $day has no visible motion", changes > 30)
+                if (theme == ThemeStyle.KEYIN) {
+                    assertTrue("The moving cloud and sea must both be visible", harborSky > 30 && harborWater > 30)
+                }
+                if (theme == ThemeStyle.FRAME) assertTrue("Outer dial is static", movingDials > 300)
                 checkStill("$theme moved while inactive") { active = false }
                 checkStill("$theme ignored reduced motion") { active = true; motion = false }
             }
         }
+    }
+
+    @Test fun continuousClocksFollowElapsedFramesButHarborTicksOnTenths() {
+        var active by mutableStateOf(false)
+        var motion by mutableStateOf(true)
+        val clocks = mutableMapOf<World, FloatState?>()
+        compose.setContent {
+            CompositionLocalProvider(LocalPaperMotionEnabled provides motion) {
+                for (world in World.entries) {
+                    val phase = rememberOpeningPhase(world, active)
+                    SideEffect { clocks[world] = phase }
+                }
+            }
+        }
+        compose.mainClock.autoAdvance = false
+        compose.runOnUiThread { active = true }
+        fun sample(ms: Long): Map<World, Float> {
+            compose.mainClock.advanceTimeBy(ms)
+            return compose.runOnIdle { clocks.mapValues { it.value!!.floatValue } }
+        }
+        // Drain repeatOnLifecycle's Main dispatch, then measure between delivered frames.
+        sample(256)
+        val first = sample(160)
+        val next = sample(16)
+        val later = sample(400)
+        for (world in World.entries) {
+            val period = if (world == World.Orbit) 360_000L else 12_000L
+            val interval = (next.getValue(world) - first.getValue(world)) * period
+            val total = (later.getValue(world) - next.getValue(world)) * period
+            if (world == World.Port) {
+                assertTrue("Unexpected pixel step: $interval", interval < .01f || kotlin.math.abs(100f - interval) < .01f)
+                assertEquals(400f, total, .01f)
+            } else {
+                assertEquals("$world $first -> $next", 16f, interval, .01f)
+                assertEquals(world.name, 400f, total, .01f)
+            }
+        }
+        compose.runOnUiThread { motion = false }
+        compose.mainClock.advanceTimeBy(64)
+        assertTrue(clocks.values.all { it == null })
+        compose.mainClock.autoAdvance = true
     }
 
     @Test @Config(qualifiers = "w320dp-h720dp-mdpi")
@@ -216,11 +271,14 @@ class WorldAppearanceTest {
                                 HistoryContent(HistoryUiState(entries = entries, loading = false, autoCleanupEnabled = false),
                                     {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
                             } else {
-                                val existing = page == "reading"
+                                val existing = page == "reading" || page == "draft"
                                 val state = if (!existing) SolveUiState(conversationMode = mode) else SolveUiState(
                                     conversationId = "1", items = listOf(
                                         SolveItem.Question("q", question, emptyList(), "", true),
-                                        SolveItem.Answer("a", AnswerState.COMPLETED, "联立两个方程，消去 y，得：\n\n因式分解，得 (x + 1)(x − 2) = 0。\n\n所以 x = −1 或 x = 2，分别代入直线方程即可得到两个交点的坐标。",
+                                        if (page == "draft") SolveItem.Answer("a", AnswerState.STREAMING, "",
+                                            reasoning = "先把直线方程代入，再展开括号、合并同类项。接下来检查两个根是否都满足原方程。".repeat(2),
+                                            modelLabel = "Moge", durationMs = 4200L)
+                                        else SolveItem.Answer("a", AnswerState.COMPLETED, "联立两个方程，消去 y，得：\n\n因式分解，得 (x + 1)(x − 2) = 0。\n\n所以 x = −1 或 x = 2，分别代入直线方程即可得到两个交点的坐标。",
                                             finalAnswer = "A (−1, 1)，B (2, 4)")
                                     ))
                                 ConversationScaffold(if (existing) titles[0] else "", if (existing) ({}) else null,
@@ -259,6 +317,16 @@ class WorldAppearanceTest {
                 switch.performClick()
                 compose.onNodeWithText("新对话").assertIsDisplayed()
                 compose.onNodeWithText("今天聊", substring = true).assertIsDisplayed()
+                if (reading) {
+                    compose.runOnIdle { page = "draft" }
+                    compose.onNodeWithTag("world-progress").assertIsDisplayed()
+                    val pad = compose.onNodeWithTag("answer-scratch-pad").assertIsDisplayed()
+                    val collapsed = pad.fetchSemanticsNode().boundsInRoot.height
+                    pad.performClick()
+                    assertTrue(pad.fetchSemanticsNode().boundsInRoot.height > collapsed)
+                    capture("draft-$theme-$day")
+                    pad.performClick()
+                }
             }
             if (reading) {
                 compose.runOnIdle { page = "history" }
