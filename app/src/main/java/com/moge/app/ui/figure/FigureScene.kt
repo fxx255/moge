@@ -7,6 +7,7 @@ import android.graphics.PathMeasure
 import android.graphics.Picture
 import android.graphics.RectF
 import kotlin.math.ceil
+import kotlin.math.hypot
 
 /** Drawing commands are prepared off the UI thread. A frame replays the static
  * plates and trims only the changing paths, never evaluating expressions or TeX. */
@@ -26,6 +27,7 @@ internal class FigureScene(
         val phase: Phase,
         val order: Int,
         val samples: Int = 0,
+        val lengths: SampleLengths? = null,
         val draw: (Canvas, Float) -> Unit,
     )
 
@@ -70,12 +72,12 @@ internal class FigureSceneBuilder(
 
     fun stroke(
         key: String, order: Int, path: Path, paint: Paint,
-        clip: RectF? = null, mask: Path? = null, samples: Int = 0,
+        clip: RectF? = null, mask: Path? = null, samples: Int = 0, lengths: SampleLengths? = null,
     ) {
         // Paint is reused by PlotDrawingScope; freeze its current color, width and dash pattern.
         val brush = Paint(paint)
         val measured = MeasuredStroke(path)
-        parts += FigureScene.Part(key, FigureScene.Phase.STROKE, order, samples) { canvas, progress ->
+        parts += FigureScene.Part(key, FigureScene.Phase.STROKE, order, samples, lengths) { canvas, progress ->
             val save = canvas.save()
             if (clip != null) canvas.clipRect(clip)
             if (mask != null) canvas.clipPath(mask)
@@ -85,6 +87,22 @@ internal class FigureSceneBuilder(
     }
 
     fun build() = FigureScene(width, height, background, wide, parts.toList())
+}
+
+/** PathMeasure trims by distance, not sample count. Record the cumulative distance
+ * at each new point in this projection (also after a rescale), never in draw(). */
+internal class SampleLengths(count: Int) {
+    private val distances = FloatArray(count)
+
+    fun segment(index: Int, dx: Float = 0f, dy: Float = 0f) {
+        distances[index] = (if (index == 0) 0f else distances[index - 1]) + hypot(dx, dy)
+    }
+
+    fun fraction(count: Int): Float? {
+        val total = distances.lastOrNull() ?: return null
+        if (total <= 0f || !total.isFinite()) return null
+        return distances.getOrNull(count - 1)?.div(total)
+    }
 }
 
 /** Preserve discontinuities (e.g. a pole or an undefined interval). getSegment

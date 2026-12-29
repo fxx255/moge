@@ -110,21 +110,27 @@ internal class PlotPanel(
 
     /** Clip in data space before creating Float coordinates or measuring ink.
      * Saturating out-of-view coordinates would move a steep trace's crossing. */
-    fun trace(xs: List<Double>, ys: List<Double>): Path = Path().apply {
+    fun trace(xs: List<Double>, ys: List<Double>, lengths: SampleLengths? = null): Path = Path().apply {
         require(xs.size == ys.size)
         for (i in 1 until xs.size) {
             val a = ys[i - 1]
             val b = ys[i]
-            if (maxOf(a, b) < yMin || minOf(a, b) > yMax) continue
+            if (maxOf(a, b) < yMin || minOf(a, b) > yMax) {
+                lengths?.segment(i)
+                continue
+            }
             val start = xs[i - 1]
             val end = xs[i]
             fun crossing(edge: Double) = x(start + (end - start) * ((edge - a) / (b - a)))
-            if (a !in yMin..yMax) {
-                val entry = a.coerceIn(yMin, yMax)
-                moveTo(crossing(entry), y(entry))
-            } else if (i == 1) moveTo(x(start), y(a))
+            val entry = a.coerceIn(yMin, yMax)
             val exit = b.coerceIn(yMin, yMax)
-            lineTo(if (exit == b) x(end) else crossing(exit), y(exit))
+            val x1 = if (entry == a) x(start) else crossing(entry)
+            val x2 = if (exit == b) x(end) else crossing(exit)
+            val y1 = y(entry)
+            val y2 = y(exit)
+            if (entry != a || i == 1) moveTo(x1, y1)
+            lineTo(x2, y2)
+            lengths?.segment(i, x2 - x1, y2 - y1)
         }
     }
 }

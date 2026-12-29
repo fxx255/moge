@@ -48,6 +48,25 @@ class FigureImageStoreVersionTest {
         assertEquals(2, updated.draws)
     }
 
+    @Test fun renderingTheSameSpecRepairsAnInterruptedLedgerEvenOnAPngCacheHit() {
+        val store = Store("revision")
+        val path = requireNotNull(store.render(spec, false))
+        val ledger = store.dir().listFiles()!!.single { it.extension == "json" }
+        val original = ledger.readBytes()
+        for (broken in listOf(original.copyOf(original.size / 2), ByteArray(original.size))) {
+            ledger.writeBytes(broken)
+            assertNull(store.readSpec(path))
+            assertEquals(path, store.render(spec, false))
+            assertArrayEquals(original, ledger.readBytes())
+            assertEquals(spec, store.readSpec(path))
+        }
+        assertEquals(1, store.draws)
+        assertTrue(store.clearPngs() > 0)
+        assertTrue(File(requireNotNull(store.resolve(path, true))).isFile)
+        assertEquals(2, store.draws)
+        assertTrue(store.dir().listFiles()!!.none { it.name.endsWith(".tmp") })
+    }
+
     @Test fun `failed upgrade keeps original diagram readable`() {
         val path = Store("old").render(spec, false)!!
         val original = File(path).readBytes()

@@ -6,6 +6,8 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 
 /**
@@ -49,11 +51,14 @@ abstract class FigureImageStore<T>(
             .getOrNull() ?: return renderUncached(spec, dark)
         val key = sha256("$renderVersion:$encoded")
         val sidecar = File(dir(), "spec_$key.json")
-        if (!sidecar.isFile) {
-            // 台账先于 PNG 写入：即便渲染失败，之后仍有机会凭它重画
-            runCatching { sidecar.writeText(encoded) }
-                .onFailure { Log.w(TAG, "$prefix sidecar write failed: ${describe(spec)}", it) }
-        }
+        // Always repair a truncated ledger when we have the original spec again,
+        // even if its PNG is already cached. Editing and theme changes need both.
+        runCatching {
+            val bytes = encoded.toByteArray()
+            if (!sidecar.isFile || sidecar.length() != bytes.size.toLong() || !sidecar.readBytes().contentEquals(bytes)) {
+                writeAtomically(sidecar) { out -> out.write(bytes); out.fd.sync() }
+            }
+        }.onFailure { Log.w(TAG, "$prefix sidecar write failed: ${describe(spec)}", it) }
         return drawTo(spec, dark, pngFile(key, dark))?.also {
             runCatching { versionFile(key, dark).writeText(renderVersion) }
         }
@@ -90,7 +95,7 @@ abstract class FigureImageStore<T>(
         } ?: storedPath.takeIf { isUsable(File(it)) }
     }
 
-    /** 是否是本 store 生成的文件路径。 */
+    /** 只读取本目录中已保存的台账，不要求 PNG 仍在缓存中。 */
     @Synchronized
     fun readSpec(storedPath: String): T? {
         val file = File(storedPath)
@@ -104,6 +109,7 @@ abstract class FigureImageStore<T>(
         catch (_: IllegalArgumentException) { null }
     }
 
+    /** 是否是本 store 生成的文件路径。 */
     fun owns(path: String): Boolean = keyOf(File(path).name) != null
 
     /** PNG 占用字节数（台账很小，不计入）。 */
@@ -150,23 +156,25 @@ abstract class FigureImageStore<T>(
         if (!forceRefresh && isUsable(file)) return file.absolutePath
         return runCatching {
             val bitmap = draw(spec, dark)
-            // 先写临时文件再改名：进程在写一半时被杀，不会留下半截 PNG 被当成缓存命中
-            val tmp = File(file.parentFile, file.name + ".tmp")
             try {
-                FileOutputStream(tmp).use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }
+                writeAtomically(file) { out -> check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) }
             } finally {
                 bitmap.recycle()
-            }
-            if (tmp.length() <= 0L || !(tmp.renameTo(file) || (file.delete() && tmp.renameTo(file)))) {
-                tmp.delete()
-                Log.w(TAG, "$prefix png empty or rename failed: ${describe(spec)}")
-                return@runCatching null
             }
             file.absolutePath
         }.onFailure { error ->
             Log.w(TAG, "$prefix render failed: ${describe(spec)}", error)
-            runCatching { File(file.parentFile, file.name + ".tmp").delete() }
         }.getOrNull()
+    }
+
+    // Commit in one step. Never delete an older readable file on an unsuccessful write.
+    private fun writeAtomically(file: File, encode: (FileOutputStream) -> Unit) {
+        val temporary = File(file.parentFile, file.name + ".tmp")
+        try {
+            FileOutputStream(temporary).use(encode)
+            check(temporary.length() > 0)
+            Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } finally { temporary.delete() }
     }
 
     private fun pngFile(key: String, dark: Boolean): File =

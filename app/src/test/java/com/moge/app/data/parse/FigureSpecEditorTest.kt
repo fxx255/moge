@@ -6,7 +6,9 @@ import com.moge.app.domain.plot.PlotSpec
 import com.moge.app.domain.plot.Series
 import com.moge.app.ui.figure.PlotCoordinateProjector
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -49,6 +51,15 @@ class FigureSpecEditorTest {
             roundTrip(figure)
             val edited = FigureSpecEditor.quick(figure, FigureFields("微调"))
             assertEquals(ReplyFigure.Diagram(figure.spec.copy(title = "微调")), edited)
+        }
+    }
+
+    @Test fun communicationDiagramsSurviveSwitchingToJsonAndBack() {
+        fun resource(file: String) = requireNotNull(javaClass.getResource("/diagrams/communication/$file")).readText()
+        for (entry in Json.parseToJsonElement(resource("manifest.json")).jsonArray) {
+            val slug = entry.jsonObject.getValue("slug").jsonPrimitive.content
+            val spec = DiagramParser.parseOne(Json.parseToJsonElement(resource("$slug.json")).jsonObject)
+            roundTrip(ReplyFigure.Diagram(spec))
         }
     }
 

@@ -57,6 +57,36 @@ class FigureSceneTest {
         assertEquals(0f, InkTrack(0f, 400, 1).carry(600f, 2).progress(0f), 0f)
     }
 
+    @Test fun anUnevenlySampledLineNeitherErasesInkNorJumpsAheadOnAppend() {
+        fun scene(xs: List<Int>): FigureScene {
+            val points = xs.joinToString { "[$it,0.5]" }
+            val plot = model("""{"xRange":[0,10],"yRange":[-1,1],"series":[{"points":[$points]}]}""")
+            return plotScene((plot as ReplyFigure.Plot).spec, 960, 2f, PlotBitmapRenderer.Theme.LIGHT)
+        }
+        val a = Bitmap.createBitmap(960, 633, Bitmap.Config.ARGB_8888)
+        val b = Bitmap.createBitmap(960, 633, Bitmap.Config.ARGB_8888)
+        try {
+            for (knot in listOf(1, 9)) {
+                val drawn = FigurePlayback(scene(listOf(0, knot)), null, animated = false)
+                val extended = FigurePlayback(scene(listOf(0, knot, 10)), drawn, animated = true)
+                drawn.draw(Canvas(a), 960f, 633f)
+                extended.draw(Canvas(b), 960f, 633f)
+                val changed = difference(a, b)
+                assertTrue("At x=$knot the new stroke must start at the previous tip ($changed px)", changed < 20)
+            }
+        } finally { a.recycle(); b.recycle() }
+    }
+
+    @Test fun constellationBoundariesDoNotStealTheFirstCurvesTimeline() {
+        val plot = model("""{"xRange":[-3,3],"yRange":[-3,3],"series":[{"expr":"x/2"}],
+            "voronoi":{"sites":[{"x":-1,"y":1},{"x":1,"y":1},{"x":0,"y":-1}],"highlight":"all"}}""")
+        val parts = plotScene((plot as ReplyFigure.Plot).spec, 960, 2f, PlotBitmapRenderer.Theme.LIGHT).parts
+        val strokes = parts.filter { it.phase == FigureScene.Phase.STROKE }
+        assertTrue(strokes.size > 2)
+        assertEquals(strokes.size, strokes.distinctBy { it.key }.size)
+        assertEquals(1, strokes.count { it.key == "series:0" })
+    }
+
     @Test fun penLiftsBetweenContoursInsteadOfDrawingAcrossUndefinedIntervals() {
         val path = Path().apply {
             moveTo(0f, 0f); lineTo(30f, 0f)

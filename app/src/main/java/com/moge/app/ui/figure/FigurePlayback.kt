@@ -18,10 +18,11 @@ internal data class InkTrack(
         return prefix + (1f - prefix) * t * t * (3f - 2f * t)
     }
 
-    fun carry(elapsed: Float, nextSamples: Int): InkTrack {
+    fun carry(elapsed: Float, nextSamples: Int, lengths: SampleLengths? = null): InkTrack {
         if (samples > 0 && nextSamples > samples) {
             // Only the appended edges need ink. A one-point prefix has no length.
-            val drawn = progress(elapsed) * (samples - 1) / (nextSamples - 1)
+            val share = lengths?.fraction(samples) ?: ((samples - 1f) / (nextSamples - 1))
+            val drawn = progress(elapsed) * share
             return InkTrack((startMs - elapsed).coerceAtLeast(0f), 165, nextSamples, drawn)
         }
         return copy(startMs = startMs - elapsed, samples = nextSamples)
@@ -54,7 +55,7 @@ internal class FigurePlayback(
         private set
 
     private fun carry(part: FigureScene.Part): InkTrack? =
-        tracks[part.key]?.carry(if (finished) REVEAL_MS.toFloat() else clock.value, part.samples)
+        tracks[part.key]?.carry(if (finished) REVEAL_MS.toFloat() else clock.value, part.samples, part.lengths)
 
     suspend fun play() {
         if (!finished) clock.animateTo(endMs.toFloat(), tween(endMs, easing = LinearEasing))

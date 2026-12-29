@@ -43,5 +43,7 @@ internal fun PlotDrawingScope.drawDecisionEdges() = with(projection) {
     val geometry = spec.voronoi ?: return@with
     val cells = regions?.cells.orEmpty()
     val color = cells.singleOrNull()?.let { plotColor(null, geometry.colorIndex(it.siteIndex)) } ?: theme.axis
-    decisionEdges.forEach { edge -> drawPolyline(edge, color, 1.5f, "dashed") }
+    decisionEdges.forEachIndexed { index, edge ->
+        drawPolyline(edge, color, 1.5f, "dashed", index, boundary = true)
+    }
 }

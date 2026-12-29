@@ -93,9 +93,11 @@ internal fun EngineeringInk.bode(model: BodeSpec) {
     }
     val frequencies = samples.map { log10(it.frequency) }
     fun trace(plot: PlotPanel, values: List<Double>, ink: Int, key: String) {
-        val path = plot.trace(frequencies, values)
+        val count = if (model.samples.isEmpty()) 0 else samples.size
+        val lengths = if (count == 0) null else SampleLengths(count)
+        val path = plot.trace(frequencies, values, lengths)
         scene.stroke(key, if (plot === phase) 3 else 1, path, pen(ink, 5f), plot.bounds,
-            samples = if (model.samples.isNotEmpty()) samples.size else 0)
+            samples = count, lengths = lengths)
     }
     trace(magnitude, db, blue, "gain")
     trace(phase, angles, red, "phase")

@@ -31,7 +31,8 @@ internal class PlotDrawingScope(
         color: Int,
         width: Float,
         style: String,
-        index: Int = 0,
+        index: Int,
+        boundary: Boolean = false,
     ) {
         linePaint.color = color
         linePaint.strokeWidth = dp(width)
@@ -40,27 +41,40 @@ internal class PlotDrawingScope(
         linePaint.pathEffect = lineEffect(style)
 
         val path = Path()
+        val lengths = if (recording != null && !boundary && projection.spec.series[index].points != null)
+            SampleLengths(pts.size) else null
+        var lastX = 0f
+        var lastY = 0f
         var started = false
-        for ((x, y) in pts) {
+        for ((i, point) in pts.withIndex()) {
+            val (x, y) = point
             if (y == null || !y.isFinite()) {
+                lengths?.segment(i)
                 started = false
                 continue
             }
             val px = projection.sx(x)
             val py = projection.sy(y)
             if (!px.isFinite() || !py.isFinite()) {
+                lengths?.segment(i)
                 started = false
                 continue
             }
             if (!started) {
                 path.moveTo(px, py)
+                lengths?.segment(i)
                 started = true
             } else {
                 path.lineTo(px, py)
+                lengths?.segment(i, px - lastX, py - lastY)
             }
+            lastX = px
+            lastY = py
         }
-        if (recording != null) recording.stroke("series:$index", index, path, linePaint, plotBounds, polarClip, pts.size)
-        else canvas.drawPath(path, linePaint)
+        if (recording != null) {
+            val key = if (boundary) "boundary:$index" else "series:$index"
+            recording.stroke(key, index, path, linePaint, plotBounds, polarClip, pts.size, lengths)
+        } else canvas.drawPath(path, linePaint)
         linePaint.pathEffect = null
     }
 

@@ -90,6 +90,16 @@ class EngineeringSceneTest {
         assertTrue(panel.trace(xs, listOf(-3.0, -2.0, -1.0)).isEmpty)
     }
 
+    @Test fun measuredTraceResumesByVisibleLengthEvenWhenTheFirstSegmentIsClippedAway() {
+        val panel = PlotPanel(RectF(0f, 0f, 1000f, 300f), 0.0, 1.0, -1.0, 1.0)
+        val lengths = SampleLengths(4)
+        panel.trace(listOf(0.0, .2, .6, 1.0), listOf(-2.0, -2.0, 0.0, 0.0), lengths)
+        assertEquals(0f, lengths.fraction(2)!!, 0f)
+        // The visible diagonal is 200 px wide by 150 px tall, followed by 400 px.
+        assertEquals(250f / 650f, lengths.fraction(3)!!, .0001f)
+        assertEquals(1f, lengths.fraction(4)!!, 0f)
+    }
+
     @Test fun magnifiedUnitCircleKeepsRocAndMultiplicityWithoutMeasuringTheOffscreenPerimeter() {
         val theme = PlotBitmapRenderer.Theme.LIGHT
         val delta = 1e-6
