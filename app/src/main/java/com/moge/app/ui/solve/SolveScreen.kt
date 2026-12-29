@@ -68,7 +68,6 @@ import com.moge.app.ui.components.KeepConversationScreenOn
 import com.moge.app.ui.export.AnswerExportContent
 import com.moge.app.ui.export.AnswerExportDialog
 import com.moge.app.ui.photo.PhotoCropDialog
-import com.moge.app.data.db.FigureOwner
 import com.moge.app.ui.viewer.PhotoViewer
 import com.moge.app.ui.viewer.ViewerSelection
 import com.moge.app.ui.markdown.LocalSelectionScrollHost
@@ -226,8 +225,8 @@ fun SolveScreen(
             val initialViewport = remember(observedId) { observedId?.let(readViewport) }
             SolveList(state, vm::retry, vm::regenerate,
                 onOpenImages = { paths, index -> viewer = ViewerSelection(paths, index) },
-                onOpenAnswerFigures = { id, paths, index ->
-                    viewer = ViewerSelection(paths, index, FigureOwner.Answer(id))
+                onOpenAnswerFigures = { _, paths, index ->
+                    viewer = ViewerSelection(paths, index, generated = true)
                 },
                 onShare = { chooseQuestion(it, false) }, onSave = { chooseQuestion(it, true) },
                 onResume = vm::resume,
@@ -254,8 +253,8 @@ fun SolveScreen(
             onCropClosed = { vm.onPhotoCropClosed(path) },
             saveCrop = { vm.savePhotoCrop(path, it) })
     }
-    viewer?.let { (paths, index, owner) -> PhotoViewer(paths, index.coerceAtLeast(0), onDismiss = { viewer = null },
-        preferProcessed = paths.none { it in state.photos }, figureOwner = owner) }
+    viewer?.let { (paths, index, generated) -> PhotoViewer(paths, index.coerceAtLeast(0), onDismiss = { viewer = null },
+        preferProcessed = paths.none { it in state.photos }, generated = generated) }
     exportContent?.let { content ->
         AnswerExportDialog(content, onDismiss = { exportContent = null },
             initialPaper = state.exportPaper, onPaperChange = vm::rememberExportPaper)

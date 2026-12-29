@@ -1,5 +1,6 @@
 package com.moge.app.ui.export
 
+import com.moge.app.imaging.FigurePaper
 import com.moge.app.R
 
 import com.moge.app.ui.markdown.parseMarkdownTable
@@ -463,7 +464,7 @@ internal class NativeExportRenderer(
     suspend fun image(part: ExportPart.Image, resolver: FigurePathResolver) {
         val resolved = try {
             withContext(Dispatchers.IO) {
-                val path = if (part.generated) resolver.resolve(part.path, design?.night == true)
+                val path = if (part.generated) resolver.resolve(part.path, design?.figurePaper ?: FigurePaper.LIGHT)
                     else QuestionPhotoFiles.displayPath(part.path)
                 path?.let { source -> exportImageInfo(source)?.let { source to it } }
             }

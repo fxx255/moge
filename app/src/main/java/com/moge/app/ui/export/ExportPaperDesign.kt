@@ -1,5 +1,6 @@
 package com.moge.app.ui.export
 
+import com.moge.app.imaging.FigurePaper
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
@@ -67,6 +68,7 @@ internal class ExportPaperDesign(
     val displayFace: Typeface = Typeface.DEFAULT,
     private val fibre: Shader? = null,
 ) {
+    val figurePaper = if (world == null) FigurePaper.LIGHT else FigurePaper(night, surface, ink, muted)
     val headingInk = if (world == World.Garden || world == World.Tide) primary else ink
     private val scale = ExportLimits.SCALE.toFloat()
     private val sheetWidth = ExportLimits.WIDTH / scale

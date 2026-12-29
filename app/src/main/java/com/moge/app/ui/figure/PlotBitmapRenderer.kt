@@ -2,8 +2,10 @@ package com.moge.app.ui.figure
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import androidx.core.graphics.ColorUtils
 import com.moge.app.domain.plot.PlotSpec
 import com.moge.app.domain.plot.isEngineering
+import com.moge.app.imaging.FigurePaper
 
 /**
  * 结构化参数 → 位图（Android Canvas 版）。
@@ -44,17 +46,19 @@ class PlotBitmapRenderer(
             0xFF9AC8FF.toInt(),
             0xFFC4CFD9.toInt(),
         ),
+        val dark: Boolean = true,
     ) {
         companion object {
             /** 深色（黑板）主题：原版笔色，底色换成黑板卡片色，贴在板面上不显突兀。 */
-            val DARK = Theme(background = 0xFF24332D.toInt(), grid = 0xFF33443C.toInt())
+            val DARK = Theme(background = FigurePaper.DARK.background, grid = 0xFF33443C.toInt())
 
             /**
              * 浅色（方格本）主题：白底上用更深、饱和度更高的笔色，
              * 保证细线与浅色填充（38/255 透明度）在白纸上仍看得清。
              */
             val LIGHT = Theme(
-                background = 0xFFFFFFFF.toInt(),
+                background = FigurePaper.LIGHT.background,
+                dark = false,
                 text = 0xFF1A1B1E.toInt(),
                 subText = 0xFF5F6570.toInt(),
                 axis = 0xFF3A3F47.toInt(),
@@ -76,6 +80,19 @@ class PlotBitmapRenderer(
                     0xFF5A6675.toInt(),
                 ),
             )
+
+            /** Keep series colors stable: the answer may refer to a curve by color. */
+            fun forPaper(paper: FigurePaper): Theme {
+                val base = if (paper.dark) DARK else LIGHT
+                if (paper.isClassic) return base
+                fun line(strength: Float) = ColorUtils.blendARGB(paper.background, paper.ink, strength)
+                return base.copy(
+                    background = paper.background, text = paper.ink, subText = paper.muted,
+                    axis = line(if (paper.enhanced) .94f else .77f),
+                    grid = line(if (paper.enhanced) .22f else .11f),
+                    markLine = line(if (paper.enhanced) .72f else .51f),
+                )
+            }
         }
     }
 

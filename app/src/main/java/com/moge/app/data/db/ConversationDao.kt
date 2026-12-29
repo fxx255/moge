@@ -204,13 +204,6 @@ interface ConversationDao {
     @Query("SELECT * FROM message WHERE conversation_id = :conversationId ORDER BY created_at ASC, rowid ASC")
     suspend fun getMessages(conversationId: String): List<MessageEntity>
 
-    @Query("""
-        UPDATE message SET image_paths = :updated
-        WHERE id = :messageId AND role = 'assistant' AND image_paths = :previous
-          AND NOT EXISTS (SELECT 1 FROM request WHERE answer_message_id = :messageId AND status != 'COMPLETED')
-    """)
-    suspend fun replaceFigurePaths(messageId: String, previous: String, updated: String): Int
-
     @Query("SELECT * FROM message WHERE id = :id")
     suspend fun getMessage(id: String): MessageEntity?
 

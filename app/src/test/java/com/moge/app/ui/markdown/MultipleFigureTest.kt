@@ -1,5 +1,6 @@
 package com.moge.app.ui.markdown
 
+import com.moge.app.imaging.FigurePaper
 import android.app.Application
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Column
@@ -83,7 +84,7 @@ class MultipleFigureTest {
             ThumbnailCache.clear()
             runBlocking {
                 for (path in listOf(first, second, replacement)) {
-                    assertNotNull(FigureImageCache.load(FigureImageKey(path, false, PhotoEdits.revision.value, resolver)))
+                    assertNotNull(FigureImageCache.load(FigureImageKey(path, FigurePaper.LIGHT, PhotoEdits.revision.value, resolver)))
                 }
             }
             var clicked: String? = null

@@ -108,7 +108,7 @@ class ThemedPaperExportTest {
         val design = exportPaperDesign(context, ThemeStyle.INDIGO, ExportPaperPreferences(night = true))
         val result = renderAnswerExport(context,
             AnswerExportContent("", "", answerText = "读图", figurePaths = listOf("x.png")), ExportChoice.FULL,
-            FigurePathResolver { _, night -> dark = night; null }, design = design) {}
+            FigurePathResolver { _, paper -> dark = paper.dark; null }, design = design) {}
         try {
             assertEquals(true, dark)
             assertTrue(result.warnings.isNotEmpty())

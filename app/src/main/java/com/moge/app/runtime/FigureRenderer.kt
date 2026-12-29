@@ -1,5 +1,8 @@
 package com.moge.app.runtime
 
+import com.moge.app.data.prefs.ThemeContrast
+import com.moge.app.ui.theme.appearancePalette
+import kotlinx.coroutines.flow.first
 import android.content.Context
 import android.content.res.Configuration
 import com.moge.app.data.figure.StoredFigureResolver
@@ -35,9 +38,14 @@ class DefaultFigureRenderer @Inject constructor(
         if (figures.isEmpty()) return emptyList()
         val systemDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
-        val dark = usesChalk(settings.current().appearance, systemDark)
+        val (user, theme) = settings.themedSettings.first()
+        val dark = usesChalk(user.appearance, systemDark)
+        val enhanced = theme.contrast == ThemeContrast.ENHANCED ||
+            (android.os.Build.VERSION.SDK_INT >= 34 &&
+                (context.getSystemService(android.app.UiModeManager::class.java)?.contrast ?: 0f) > 0f)
+        val paper = appearancePalette(theme.style, dark, enhanced).figurePaper(enhanced)
         return withContext(Dispatchers.Default) {
-            figures.map { store.cache(it, dark).orEmpty() }
+            figures.map { store.cache(it, paper).orEmpty() }
         }
     }
 }

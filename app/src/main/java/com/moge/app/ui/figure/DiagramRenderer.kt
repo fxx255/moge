@@ -2,7 +2,7 @@ package com.moge.app.ui.figure
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
+import com.moge.app.imaging.FigurePaper
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -21,27 +21,34 @@ internal fun diagramScale(
     widthPx / width, heightPx / height, sqrt(8_000_000f / (width * height)),
 )
 
+/** The classic encoder templates use slightly stronger ink than general diagrams. */
+internal val FigurePaper.encoderInk: Int
+    get() = when (this) {
+        FigurePaper.DARK -> 0xFFDDE1E3.toInt()
+        FigurePaper.LIGHT -> 0xFF253341.toInt()
+        else -> ink
+    }
+
 /** Textbook-style local diagrams. The stored image keeps its natural aspect ratio. */
 object DiagramRenderer {
-    /** 黑板卡片色，与解答纸夜间底色一致。 */
-    const val DARK_BACKGROUND = 0xFF24332D.toInt()
-    private data class Palette(val background: Int, val ink: Int, val muted: Int)
-    private val LIGHT = Palette(Color.WHITE, 0xFF202B38.toInt(), 0xFF536274.toInt())
-    private val DARK = Palette(DARK_BACKGROUND, 0xFFC9C9CE.toInt(), 0xFF8E8E93.toInt())
+    val DARK_BACKGROUND = FigurePaper.DARK.background
     private const val LABEL_CANVAS_PADDING = 28f
 
     fun render(spec: DiagramSpec, widthPx: Int = 4096, heightPx: Int = 4096,
                dark: Boolean = false, fitCanvas: Boolean = false): Bitmap =
-        if (spec.profile == DiagramLayoutProfile.CONVOLUTIONAL_TRELLIS) TrellisDiagramRenderer.render(spec, widthPx, heightPx, dark, fitCanvas)
-        else if (spec.profile == DiagramLayoutProfile.LFSR) LfsrDiagramRenderer.render(spec.title,
-            listOf(requireNotNull(spec.lfsr) { "缺少 LFSR 参数" }), widthPx, heightPx, dark, fitCanvas)
-        else if (spec.profile.isCoding()) CodingDiagramRenderer.render(spec, widthPx, heightPx, dark, fitCanvas)
-        else LegacyLfsrAdapter.sequences(spec)?.let { LfsrDiagramRenderer.render(spec.title, it, widthPx, heightPx, dark, fitCanvas) }
-            ?: renderLayout(DiagramLayout.layout(spec), widthPx, heightPx, dark, fitCanvas)
+        render(spec, widthPx, heightPx, FigurePaper.classic(dark), fitCanvas)
 
-    fun renderLayout(layout: DiagramLayoutResult, widthPx: Int, heightPx: Int,
-                     dark: Boolean = false, fitCanvas: Boolean = false): Bitmap {
-        val palette = if (dark) DARK else LIGHT
+    fun render(spec: DiagramSpec, widthPx: Int = 4096, heightPx: Int = 4096,
+               paper: FigurePaper, fitCanvas: Boolean = false): Bitmap =
+        if (spec.profile == DiagramLayoutProfile.CONVOLUTIONAL_TRELLIS) TrellisDiagramRenderer.render(spec, widthPx, heightPx, paper, fitCanvas)
+        else if (spec.profile == DiagramLayoutProfile.LFSR) LfsrDiagramRenderer.render(spec.title,
+            listOf(requireNotNull(spec.lfsr) { "缺少 LFSR 参数" }), widthPx, heightPx, paper, fitCanvas)
+        else if (spec.profile.isCoding()) CodingDiagramRenderer.render(spec, widthPx, heightPx, paper, fitCanvas)
+        else LegacyLfsrAdapter.sequences(spec)?.let { LfsrDiagramRenderer.render(spec.title, it, widthPx, heightPx, paper, fitCanvas) }
+            ?: renderLayout(DiagramLayout.layout(spec), widthPx, heightPx, paper, fitCanvas)
+
+    private fun renderLayout(layout: DiagramLayoutResult, widthPx: Int, heightPx: Int,
+                             palette: FigurePaper, fitCanvas: Boolean): Bitmap {
         val scale = diagramScale(layout.width, layout.height, widthPx, heightPx, 3f, fitCanvas)
         require(scale > 0)
         val bitmap = Bitmap.createBitmap((layout.width * scale).toInt().coerceAtLeast(1),
@@ -57,11 +64,10 @@ object DiagramRenderer {
         return bitmap
     }
 
-    internal fun scene(spec: DiagramSpec, dark: Boolean): FigureScene {
-        val palette = if (dark) DARK else LIGHT
+    internal fun scene(spec: DiagramSpec, palette: FigurePaper): FigureScene {
         if (spec.profile.isCoding() || spec.profile == DiagramLayoutProfile.LFSR || LegacyLfsrAdapter.sequences(spec) != null) {
             // Specialized encoder templates do not expose routed edges.
-            val image = render(spec, 1280, 1024, dark)
+            val image = render(spec, 1280, 1024, palette)
             return FigureSceneBuilder(image.width.toFloat(), image.height.toFloat(), palette.background, wide = true).apply {
                 layer("encoder", Phase.FRAME) { it.drawBitmap(image, 0f, 0f, null) }
             }.build()
@@ -83,12 +89,12 @@ object DiagramRenderer {
         }.build()
     }
 
-    private fun drawTitle(canvas: Canvas, layout: DiagramLayoutResult, palette: Palette) {
+    private fun drawTitle(canvas: Canvas, layout: DiagramLayoutResult, palette: FigurePaper) {
         drawText(canvas, DiagramText.layout(layout.title, DiagramTextRole.TITLE, 600f),
             28f, 28f, DiagramTextRole.TITLE, palette = palette)
     }
 
-    private fun drawAnnotations(canvas: Canvas, layout: DiagramLayoutResult, palette: Palette) {
+    private fun drawAnnotations(canvas: Canvas, layout: DiagramLayoutResult, palette: FigurePaper) {
         layout.annotations.forEach { annotation ->
             val text = DiagramText.layout(annotation.text, DiagramTextRole.LABEL, 100f)
             drawText(canvas, text, annotation.centerX - text.width / 2f,
@@ -159,7 +165,7 @@ object DiagramRenderer {
         return RectF(x - 4f, top - 3f, x + marker.width + 4f, top + marker.height + 3f)
     }
 
-    private fun drawNode(canvas: Canvas, box: NodeBox, edges: List<EdgeRoute>, palette: Palette) {
+    private fun drawNode(canvas: Canvas, box: NodeBox, edges: List<EdgeRoute>, palette: FigurePaper) {
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.background }
         val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = palette.ink; style = Paint.Style.STROKE; strokeWidth = 1.9f
@@ -231,7 +237,7 @@ object DiagramRenderer {
         }
     }
 
-    private fun drawSumInputSigns(canvas: Canvas, box: NodeBox, edges: List<EdgeRoute>, palette: Palette) {
+    private fun drawSumInputSigns(canvas: Canvas, box: NodeBox, edges: List<EdgeRoute>, palette: FigurePaper) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.ink; textSize = 24f; textAlign = Paint.Align.CENTER }
         edges.filter { it.edge.to == box.node.id }.forEach { route ->
             val sign = route.edge.polarity ?: when (route.endPort) {
@@ -253,11 +259,11 @@ object DiagramRenderer {
         }
     }
 
-    private fun drawEdge(canvas: Canvas, route: EdgeRoute, palette: Palette) {
+    private fun drawEdge(canvas: Canvas, route: EdgeRoute, palette: FigurePaper) {
         canvas.drawPath(edgePath(route), edgePaint(route, palette))
     }
 
-    private fun edgePaint(route: EdgeRoute, palette: Palette) =
+    private fun edgePaint(route: EdgeRoute, palette: FigurePaper) =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = if (route.edge.dashed) palette.muted else palette.ink
             style = Paint.Style.STROKE; strokeWidth = 1.6f
@@ -271,7 +277,7 @@ object DiagramRenderer {
     }
 
     /** A dashed feedback wire passing a solid control feed is not a junction. */
-    private fun drawFeedbackCrossingGaps(canvas: Canvas, edges: List<EdgeRoute>, palette: Palette) {
+    private fun drawFeedbackCrossingGaps(canvas: Canvas, edges: List<EdgeRoute>, palette: FigurePaper) {
         val background = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.background }
         val solid = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = palette.ink; style = Paint.Style.STROKE; strokeWidth = 1.6f
@@ -310,7 +316,7 @@ object DiagramRenderer {
         }
     }
 
-    private fun drawArrowHead(canvas: Canvas, route: EdgeRoute, palette: Palette) {
+    private fun drawArrowHead(canvas: Canvas, route: EdgeRoute, palette: FigurePaper) {
         val previous = route.points.asReversed()
             .drop(1)
             .firstOrNull { it != route.end }
@@ -364,7 +370,7 @@ object DiagramRenderer {
         occupied: MutableList<RectF>,
         canvasWidth: Float,
         canvasHeight: Float,
-        palette: Palette,
+        palette: FigurePaper,
     ) {
         val label = route.edge.label?.trim()?.takeIf { it.isNotBlank() }
             ?.takeUnless { isDuplicateMarker(it, route, nodes) }
@@ -485,7 +491,7 @@ object DiagramRenderer {
 
     private fun drawText(canvas: Canvas, block: DiagramTextBlock, x: Float, top: Float,
                          role: DiagramTextRole, centered: Boolean = false,
-                         palette: Palette) {
+                         palette: FigurePaper) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = if (role == DiagramTextRole.SUB_LABEL) palette.muted else palette.ink
             textSize = role.fontSizePx
@@ -497,7 +503,7 @@ object DiagramRenderer {
                 // Layout measures formulas without knowing the image theme.
                 // Rebuild only the few dark-theme glyphs with the plot's
                 // light text color; otherwise their default black disappears.
-                val drawable = if (palette === DARK && run.formula != null) {
+                val drawable = if (palette.dark && run.formula != null) {
                     runCatching {
                         JLatexMathDrawable.builder(run.text.removeSurrounding("$"))
                             .textSize(role.fontSizePx).color(palette.ink).build()

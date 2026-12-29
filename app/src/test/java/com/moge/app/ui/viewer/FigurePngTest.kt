@@ -1,5 +1,6 @@
 package com.moge.app.ui.viewer
 
+import com.moge.app.imaging.FigurePaper
 import android.app.Application
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -32,7 +33,7 @@ class FigurePngTest {
 
     @Test fun printResolutionBothPapersAndNoTemporaryCopiesAfterSave() = runBlocking {
         for (dark in listOf(false, true)) {
-            val png = withFigurePng(context, plot, dark, false) { path ->
+            val png = withFigurePng(context, plot, FigurePaper.classic(dark), false) { path ->
                 val image = checkNotNull(BitmapFactory.decodeFile(path))
                 try {
                     assertEquals(2400, image.width)
@@ -50,7 +51,7 @@ class FigurePngTest {
     @Test fun successfulShareRetainsFileButAbortedSharesCleanUpAndRethrow() = runBlocking {
         val diagram = ReplyFigure.Diagram(DiagramSpec("模块", nodes = listOf(
             DiagramNode("node", "采样", DiagramNodeShape.BLOCK))))
-        val png = withFigurePng(context, diagram, false, true) { File(it) }
+        val png = withFigurePng(context, diagram, FigurePaper.LIGHT, true) { File(it) }
         assertTrue(png.length() > 0)
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(png.path, bounds)
@@ -70,7 +71,7 @@ class FigurePngTest {
         for (failure in listOf(CancellationException("cancel"), IllegalStateException("no target"))) {
             var file: File? = null
             val seen = runCatching {
-                withFigurePng<Unit>(context, diagram, true, true) {
+                withFigurePng<Unit>(context, diagram, FigurePaper.DARK, true) {
                     file = File(it)
                     throw failure
                 }

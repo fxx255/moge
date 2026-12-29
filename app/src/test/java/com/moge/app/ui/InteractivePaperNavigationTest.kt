@@ -45,7 +45,6 @@ import com.moge.app.ui.solve.*
 import com.moge.app.ui.theme.LocalPaperMotionEnabled
 import com.moge.app.ui.theme.LocalThemePreferences
 import com.moge.app.ui.theme.MogeTheme
-import java.io.File
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -290,7 +289,10 @@ class InteractivePaperNavigationTest {
             compose.runOnIdle {
                 assertEquals("old", nav.currentDestination?.route)
                 assertEquals(listOf("a" to path), opened)
-                assertTrue(File(path).length() > 0)
+                val restored = plots.dir().listFiles()!!.single { it.extension == "png" }
+                assertTrue(restored.length() > 0)
+                assertNotEquals(path, restored.path)
+                assertEquals(plot, plots.readSpec(restored.path))
                 val spans = nativeMathViews(view.rootView).flatMap(::nativeMathSpans)
                 assertTrue(spans.any { "H(s)" in it.drawable.destination })
                 assertTrue(spans.all { it.drawable.result is ru.noties.jlatexmath.JLatexMathDrawable })

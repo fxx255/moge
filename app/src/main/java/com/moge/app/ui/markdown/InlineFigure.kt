@@ -82,10 +82,9 @@ internal fun InlineFigure(
     onDisplayed: () -> Unit = {},
 ) {
     val strings = rememberAppStrings()
-    val dark = MogeTheme.paper.isChalk
     val resolver = LocalFigurePathResolver.current
     val photoRevision by PhotoEdits.revision.collectAsStateWithLifecycle()
-    val imageKey = FigureImageKey(path, dark, photoRevision, resolver)
+    val imageKey = FigureImageKey(path, MogeTheme.figurePaper, photoRevision, resolver)
     val motion = MogeTheme.decorativeMotion
     var revealed by rememberSaveable(path) { mutableStateOf(false) }
     val loadReplay = rememberReplayLoader()

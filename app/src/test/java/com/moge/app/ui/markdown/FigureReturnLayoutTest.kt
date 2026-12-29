@@ -11,6 +11,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
+import com.moge.app.data.prefs.Appearance
+import com.moge.app.imaging.FigurePaper
 import com.moge.app.ui.photo.ThumbnailCache
 import com.moge.app.ui.theme.MogeTheme
 import org.junit.Assert.*
@@ -62,7 +64,8 @@ class FigureReturnLayoutTest {
         val loads = AtomicInteger()
         val reloadStarted = CountDownLatch(1)
         val releaseReload = CountDownLatch(1)
-        val resolver = FigurePathResolver { path, _ ->
+        val resolver = FigurePathResolver { path, paper ->
+            assertEquals(FigurePaper.LIGHT, paper)
             if (loads.incrementAndGet() > 1) {
                 reloadStarted.countDown()
                 check(releaseReload.await(10, TimeUnit.SECONDS))
@@ -70,7 +73,7 @@ class FigureReturnLayoutTest {
             path
         }
         try {
-            compose.setContent { MogeTheme {
+            compose.setContent { MogeTheme(Appearance.PAPER) {
                 CompositionLocalProvider(LocalFigurePathResolver provides resolver) {
                     Column(Modifier.requiredWidth(300.dp)) {
                         if (visible) StreamingFigureSlot(0, file.absolutePath, false) {}

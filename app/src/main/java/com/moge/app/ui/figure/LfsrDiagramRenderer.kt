@@ -2,7 +2,7 @@ package com.moge.app.ui.figure
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
+import com.moge.app.imaging.FigurePaper
 import android.graphics.Paint
 import android.graphics.Path
 import com.moge.app.domain.diagram.DiagramPoint
@@ -14,9 +14,9 @@ import kotlin.math.sin
 
 /** Register outputs, XOR inputs and the external feedback loop occupy distinct lanes. */
 internal object LfsrDiagramRenderer {
-    fun render(title: String, sequences: List<LfsrSpec>, widthPx: Int, heightPx: Int, dark: Boolean, fitCanvas: Boolean = false): Bitmap {
+    fun render(title: String, sequences: List<LfsrSpec>, widthPx: Int, heightPx: Int, paper: FigurePaper, fitCanvas: Boolean = false): Bitmap {
         require(sequences.size in 1..4)
-        val ink = if (dark) 0xFFDDE1E3.toInt() else 0xFF253341.toInt()
+        val ink = paper.encoderInk
         val plans = sequences.map { spec ->
             LfsrLayout.layout(spec,
                 widths = (0 until spec.stages).map { maxOf(108f, DiagramLabelText(spec.registerLabel(it), 25f, ink).width + 32f) },
@@ -33,7 +33,7 @@ internal object LfsrDiagramRenderer {
         require(scale > 0)
         val bitmap = Bitmap.createBitmap((width * scale).toInt().coerceAtLeast(1),
             (height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap).apply { drawColor(if (dark) DiagramRenderer.DARK_BACKGROUND else Color.WHITE); scale(scale, scale) }
+        val canvas = Canvas(bitmap).apply { drawColor(paper.background); scale(scale, scale) }
         val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; style = Paint.Style.STROKE; strokeWidth = 2.2f }
         val fill = Paint(stroke).apply { style = Paint.Style.FILL }
         fun line(points: List<DiagramPoint>, arrow: Boolean) {

@@ -71,7 +71,7 @@ internal fun ZoomableImage(
     onTapToClose: () -> Unit,
     onSwipeDownToClose: () -> Unit,
     preferProcessed: Boolean = true,
-    figureDark: Boolean? = null,
+    foreground: Color = Color.White,
 ) {
     val strings = rememberAppStrings()
     val scope = rememberCoroutineScope()
@@ -84,11 +84,12 @@ internal fun ZoomableImage(
     val photoRevision by PhotoEdits.revision.collectAsStateWithLifecycle()
     val processedRevision = if (preferProcessed) rememberProcessedPhotoRevision(storedPath) else 0L
     val resolver = LocalFigurePathResolver.current
-    val dark = figureDark ?: MogeTheme.paper.isChalk
-    val image by produceState<ViewerImage>(ViewerImage.Loading, storedPath, dark, photoRevision, preferProcessed, processedRevision) {
+    val paper = MogeTheme.figurePaper
+    val image by produceState<ViewerImage>(ViewerImage.Loading, storedPath, paper, photoRevision, preferProcessed, processedRevision, resolver) {
+        value = ViewerImage.Loading
         value = withContext(Dispatchers.IO) {
             runCatching {
-                resolver.resolve(storedPath, dark)
+                resolver.resolve(storedPath, paper)
                     ?.let { if (preferProcessed) QuestionPhotoFiles.displayPath(it) else it }
                     ?.let { decodeUprightPhoto(it, VIEWER_DECODE_MAX_PX) }
                     ?.let { ViewerImage.Ready(it.asImageBitmap()) }
@@ -220,8 +221,8 @@ internal fun ZoomableImage(
         contentAlignment = Alignment.Center,
     ) {
         when (val current = image) {
-            ViewerImage.Loading -> CircularProgressIndicator(color = Color.White)
-            ViewerImage.Missing -> Text(strings.text(R.string.ui_image_file_unavailable_5785b), color = Color.White)
+            ViewerImage.Loading -> CircularProgressIndicator(color = foreground)
+            ViewerImage.Missing -> Text(strings.text(R.string.ui_image_file_unavailable_5785b), color = foreground)
             is ViewerImage.Ready -> Image(
                 bitmap = current.bitmap,
                 contentDescription = pageLabel,

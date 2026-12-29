@@ -211,11 +211,17 @@ internal data class FigureSegment(val text: String, val figureIndex: Int?)
  * 图片放在该行完整文字之后，避免把标点或括号拆到图片的另一侧。
  * `figureCount` 是包含失败图片的槽位数；没有对应槽位时留下可读提示。
  * 同一张图只在首次引用处显示，后续行内引用转为「图 n」。
+ * 流式正文的最后一行可能还在增长：先显示行内图号，等换行或收尾再插图。
  */
-internal fun splitFigureSegments(content: String, figureCount: Int, seen: MutableSet<String> = mutableSetOf()): List<FigureSegment> {
+internal fun splitFigureSegments(
+    content: String,
+    figureCount: Int,
+    deferTrailingInline: Boolean = false,
+): List<FigureSegment> {
     val anchors = findFigureAnchors(content)
     if (anchors.isEmpty()) return listOf(FigureSegment(content, null))
 
+    val seen = mutableSetOf<String>()
     val segments = mutableListOf<FigureSegment>()
     val text = StringBuilder()
     val pendingInline = mutableListOf<Int>()
@@ -266,7 +272,7 @@ internal fun splitFigureSegments(content: String, figureCount: Int, seen: Mutabl
         cursor = anchor.range.last + 1
     }
     appendUntil(content.length)
-    flushInlineFigures()
+    if (!deferTrailingInline) flushInlineFigures()
     flushText()
     return segments.ifEmpty { listOf(FigureSegment("", null)) }
 }

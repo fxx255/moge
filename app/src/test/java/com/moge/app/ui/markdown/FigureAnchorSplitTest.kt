@@ -94,6 +94,17 @@ class FigureAnchorSplitTest {
     }
 
     @Test
+    fun openLineKeepsItsReferencesAsTextWithoutMovingEarlierFigures() {
+        val text = "上图：\n[[FIGURE:2]]\n对比 [[FIGURE:1]] 与 [[FIGURE:3]]，"
+        val open = splitFigureSegments(text, 3, deferTrailingInline = true)
+        assertEquals(listOf(1), open.mapNotNull { it.figureIndex })
+        assertEquals("对比 图 1 与 图 3，", open.last().text)
+        val closed = splitFigureSegments("$text\n接下来", 3, deferTrailingInline = true)
+        assertEquals(listOf(1, 0, 2), closed.mapNotNull { it.figureIndex })
+        assertEquals(closed.dropLast(1), splitFigureSegments(text, 3))
+    }
+
+    @Test
     fun `最终答案里的行内锚点插图并保留中文标点`() {
         val content = "结构见 [[FIGURE:1]]。后续说明。"
         val result = splitFigureSegments(content, figureCount = 1)

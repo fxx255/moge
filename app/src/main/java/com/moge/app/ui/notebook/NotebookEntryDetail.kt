@@ -23,7 +23,6 @@ import com.moge.app.data.db.RequestRepository
 import com.moge.app.ui.markdown.AnswerMarkdownBody
 import com.moge.app.ui.photo.PhotoThumb
 import com.moge.app.ui.theme.PaperTextColors
-import com.moge.app.data.db.FigureOwner
 import com.moge.app.ui.viewer.PhotoViewer
 import com.moge.app.ui.viewer.ViewerSelection
 
@@ -71,13 +70,13 @@ internal fun NotebookEntryDetail(
             else strings.text(R.string.ui_final_answer_n_n_1_s_n_n_full_solution_n_n_2_s_4d0d6, entry.finalAnswer, entry.answerText)
         }
         AnswerMarkdownBody(fullAnswer, figures.getOrDefault(emptyList()), onImageClick = { paths, index ->
-            viewer = ViewerSelection(paths, index, FigureOwner.Notebook(entry.id))
+            viewer = ViewerSelection(paths, index, generated = true)
         })
         if (sourceExists) OutlinedButton(onClick = { onOpenConversation(entry.sourceConversationId) }) { Text(strings.text(R.string.ui_return_to_original_conversation_6b2f9)) }
         else Text(strings.text(R.string.ui_the_original_conversation_is_unavailable_you_can_still_read_e1b58), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    viewer?.let { (paths, index, owner) ->
-        PhotoViewer(paths, index, { viewer = null }, figureOwner = owner)
+    viewer?.let { (paths, index, generated) ->
+        PhotoViewer(paths, index, { viewer = null }, generated = generated)
     }
 }

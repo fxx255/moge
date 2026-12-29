@@ -1,5 +1,6 @@
 package com.moge.app.data.figure
 
+import com.moge.app.imaging.FigurePaper
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -24,7 +25,7 @@ class FigureImageStoreVersionTest {
     ) {
         var draws = 0
         override fun describe(spec: DiagramSpec) = spec.title
-        override fun draw(spec: DiagramSpec, dark: Boolean): Bitmap {
+        override fun draw(spec: DiagramSpec, paper: FigurePaper): Bitmap {
             check(!fail) { "render failed" }
             draws++
             return Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLACK) }
@@ -46,6 +47,27 @@ class FigureImageStoreVersionTest {
         assertTrue(updated.dir().listFiles()!!.count { it.extension == "version" } == 2)
         updated.resolve(path, false)
         assertEquals(2, updated.draws)
+    }
+
+    @Test fun variantsShareOneLedgerAndRemainRecoverableFromEitherFilename() {
+        val store = Store("paper")
+        val original = requireNotNull(store.render(spec, true))
+        val orbit = FigurePaper.DARK.copy(background = 0xFF0F2039.toInt())
+        val high = orbit.copy(enhanced = true)
+        val themed = requireNotNull(store.resolve(original, orbit))
+        val contrast = requireNotNull(store.resolve(themed, high))
+        assertEquals(3, setOf(original, themed, contrast).size)
+        assertEquals(themed, store.render(spec, orbit))
+        assertEquals(original, store.resolve(themed, true))
+        assertEquals(3, store.draws)
+        store.dir().listFiles()!!.forEach { it.setLastModified(1L) }
+        assertEquals(0L, store.retainOnly(setOf(File(themed).name), 2L))
+        assertEquals(spec, store.readSpec(themed))
+        assertTrue(store.clearPngs() > 0)
+        assertEquals(themed, store.resolve(contrast, orbit))
+        assertEquals(4, store.draws)
+        assertTrue(store.retainOnly(emptySet(), Long.MAX_VALUE) > 0L)
+        assertTrue(store.dir().listFiles()!!.isEmpty())
     }
 
     @Test fun renderingTheSameSpecRepairsAnInterruptedLedgerEvenOnAPngCacheHit() {

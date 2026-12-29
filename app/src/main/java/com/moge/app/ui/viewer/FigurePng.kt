@@ -1,5 +1,8 @@
 package com.moge.app.ui.viewer
 
+import com.moge.app.data.figure.FigurePathResolver
+import com.moge.app.imaging.FigurePaper
+import kotlinx.coroutines.CancellationException
 import android.content.Context
 import android.graphics.Bitmap
 import com.moge.app.data.parse.ReplyFigure
@@ -13,19 +16,25 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
+internal suspend fun FigurePathResolver.readExportSpec(path: String): ReplyFigure? = withContext(Dispatchers.IO) {
+    try { readSpec(path) }
+    catch (cancelled: CancellationException) { throw cancelled }
+    catch (_: Exception) { null }
+}
+
 /** A separate print-resolution render, not a screen capture or scaled thumbnail. */
 internal suspend fun <T> withFigurePng(
-    context: Context, figure: ReplyFigure, dark: Boolean, sharing: Boolean, action: suspend (String) -> T,
+    context: Context, figure: ReplyFigure, paper: FigurePaper, sharing: Boolean, action: suspend (String) -> T,
 ): T {
     val files = ExportFiles.create(context)
     try {
         val file = withContext(Dispatchers.IO) {
             val image = try {
-                renderFigure(figure, dark, 2400)
+                renderFigure(figure, paper, 2400)
             } catch (_: OutOfMemoryError) {
                 // A local rerender is safe; sharing/saving is still called exactly once.
                 currentCoroutineContext().ensureActive()
-                renderFigure(figure, dark, 1600)
+                renderFigure(figure, paper, 1600)
             }
             try {
                 currentCoroutineContext().ensureActive()
@@ -41,11 +50,11 @@ internal suspend fun <T> withFigurePng(
     } finally { files.close() }
 }
 
-private fun renderFigure(figure: ReplyFigure, dark: Boolean, width: Int): Bitmap = when (figure) {
+private fun renderFigure(figure: ReplyFigure, paper: FigurePaper, width: Int): Bitmap = when (figure) {
     is ReplyFigure.Plot -> {
-        val theme = if (dark) PlotBitmapRenderer.Theme.DARK else PlotBitmapRenderer.Theme.LIGHT
+        val theme = PlotBitmapRenderer.Theme.forPaper(paper)
         PlotBitmapRenderer(width / 420f, theme).render(figure.spec, width, figure.spec.plotHeight(width))
     }
-    is ReplyFigure.Diagram -> DiagramRenderer.render(figure.spec, width, width, dark, fitCanvas = true)
+    is ReplyFigure.Diagram -> DiagramRenderer.render(figure.spec, width, width, paper, fitCanvas = true)
     ReplyFigure.Missing -> error("Missing figure")
 }

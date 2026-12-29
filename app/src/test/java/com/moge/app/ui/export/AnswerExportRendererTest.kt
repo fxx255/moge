@@ -214,7 +214,7 @@ class AnswerExportRendererTest {
         val body = (1..350).joinToString("\n\n") { "Paragraph $it: " + "bounded native text ".repeat(8) }
         var requestedDark: Boolean? = null
         val result = renderAnswerExport(context, AnswerExportContent("Long", "Selected question", answerText = body,
-            figurePaths = listOf("missing")), ExportChoice.FULL, FigurePathResolver { _, dark -> requestedDark = dark; null }) { }
+            figurePaths = listOf("missing")), ExportChoice.FULL, FigurePathResolver { _, paper -> requestedDark = paper.dark; null }) { }
         try {
             assertTrue(result.pages.size > 1)
             assertEquals(false, requestedDark)

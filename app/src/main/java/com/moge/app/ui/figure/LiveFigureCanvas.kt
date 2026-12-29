@@ -1,5 +1,6 @@
 package com.moge.app.ui.figure
 
+import com.moge.app.imaging.FigurePaper
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -36,11 +37,10 @@ import kotlinx.coroutines.withContext
 
 internal val FigureMinimumWidth = 520.dp
 
-private data class SceneStyle(val width: Int, val density: Float, val dark: Boolean) {
+private data class SceneStyle(val width: Int, val density: Float, val paper: FigurePaper) {
     fun prepare(model: ReplyFigure?): FigureScene? = when (model) {
-        is ReplyFigure.Plot -> plotScene(model.spec, width, density,
-            if (dark) PlotBitmapRenderer.Theme.DARK else PlotBitmapRenderer.Theme.LIGHT)
-        is ReplyFigure.Diagram -> DiagramRenderer.scene(model.spec, dark)
+        is ReplyFigure.Plot -> plotScene(model.spec, width, density, PlotBitmapRenderer.Theme.forPaper(paper))
+        is ReplyFigure.Diagram -> DiagramRenderer.scene(model.spec, paper)
         else -> null
     }
 }
@@ -48,7 +48,7 @@ private data class SceneStyle(val width: Int, val density: Float, val dark: Bool
 @Composable
 private fun style(): SceneStyle {
     val metrics = LocalResources.current.displayMetrics
-    return SceneStyle(plotWidth(minOf(metrics.widthPixels, metrics.heightPixels)), metrics.density, MogeTheme.paper.isChalk)
+    return SceneStyle(plotWidth(minOf(metrics.widthPixels, metrics.heightPixels)), metrics.density, MogeTheme.figurePaper)
 }
 
 /** Failure to preview a partial spec is normal. Keep the last drawable snapshot;

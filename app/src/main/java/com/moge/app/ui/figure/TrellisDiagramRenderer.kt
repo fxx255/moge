@@ -2,7 +2,7 @@ package com.moge.app.ui.figure
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
+import com.moge.app.imaging.FigurePaper
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import com.moge.app.domain.coding.ConvolutionalTrellis
@@ -12,13 +12,13 @@ import com.moge.app.domain.diagram.DiagramSpec
 
 /** Output trellis, Hamming branch distances and Viterbi survivors from one coding specification. */
 internal object TrellisDiagramRenderer {
-    fun render(spec: DiagramSpec, widthPx: Int, heightPx: Int, dark: Boolean, fitCanvas: Boolean = false): Bitmap {
+    fun render(spec: DiagramSpec, widthPx: Int, heightPx: Int, paper: FigurePaper, fitCanvas: Boolean = false): Bitmap {
         val code = requireNotNull(spec.coding) { "缺少卷积码参数" }
         val options = spec.trellis ?: TrellisSpec()
         val result = ConvolutionalTrellis.build(code, options)
-        val background = if (dark) DiagramRenderer.DARK_BACKGROUND else Color.WHITE
-        val ink = if (dark) 0xFFDDE1E3.toInt() else 0xFF253341.toInt()
-        val accent = if (dark) 0xFF82CFF0.toInt() else 0xFF087BA8.toInt()
+        val background = paper.background
+        val ink = paper.encoderInk
+        val accent = if (paper.dark) 0xFF82CFF0.toInt() else 0xFF087BA8.toInt()
         val plan = TrellisLayout.layout(code, options, result) { text, circled ->
             val textWidth = DiagramLabelText(text, if (circled) 20f else 22f, ink).width
             if (circled) maxOf(30f, textWidth + 12f).let { TrellisLayout.Size(it, it) }

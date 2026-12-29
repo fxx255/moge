@@ -1,5 +1,6 @@
 package com.moge.app.ui.figure
 
+import com.moge.app.imaging.FigurePaper
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -184,7 +185,7 @@ class EngineeringSceneTest {
             } finally { restored.recycle() }
             assertEquals(path, store.resolve(dark, false))
             assertTrue(File(path).isFile)
-            withFigurePng(context, ReplyFigure.Plot(model), dark = false, sharing = false) { png ->
+            withFigurePng(context, ReplyFigure.Plot(model), paper = FigurePaper.LIGHT, sharing = false) { png ->
                 val file = File(png)
                 assertTrue(file.length() > 2000)
                 val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }

@@ -1,5 +1,6 @@
 package com.moge.app.data.figure
 
+import com.moge.app.imaging.FigurePaper
 import com.moge.app.data.parse.ReplyFigure
 import java.io.File
 import javax.inject.Inject
@@ -21,15 +22,15 @@ class StoredFigureResolver @Inject constructor(
         else -> null
     }
 
-    internal fun cache(figure: ReplyFigure, dark: Boolean): String? = when (figure) {
-        is ReplyFigure.Plot -> plots.render(figure.spec, dark)
-        is ReplyFigure.Diagram -> diagrams.render(figure.spec, dark)
+    internal fun cache(figure: ReplyFigure, paper: FigurePaper): String? = when (figure) {
+        is ReplyFigure.Plot -> plots.render(figure.spec, paper)
+        is ReplyFigure.Diagram -> diagrams.render(figure.spec, paper)
         ReplyFigure.Missing -> null
     }
 
-    override fun resolve(storedPath: String, dark: Boolean): String? = when {
-        plots.owns(storedPath) -> plots.resolve(storedPath, dark)
-        diagrams.owns(storedPath) -> diagrams.resolve(storedPath, dark)
+    override fun resolve(storedPath: String, paper: FigurePaper): String? = when {
+        plots.owns(storedPath) -> plots.resolve(storedPath, paper)
+        diagrams.owns(storedPath) -> diagrams.resolve(storedPath, paper)
         else -> storedPath.takeIf { File(it).let { file -> file.isFile && file.length() > 0 } }
     }
 }

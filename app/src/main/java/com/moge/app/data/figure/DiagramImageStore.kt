@@ -1,5 +1,6 @@
 package com.moge.app.data.figure
 
+import com.moge.app.imaging.FigurePaper
 import android.content.Context
 import android.graphics.Bitmap
 import com.moge.app.domain.diagram.DiagramSpec
@@ -20,7 +21,7 @@ class DiagramImageStore @Inject constructor(
     // 布局几何、字体或标签位置变化时递增，否则旧 PNG 会盖住新模板
     renderVersion = "d14",
 ) {
-    override fun draw(spec: DiagramSpec, dark: Boolean): Bitmap = DiagramRenderer.render(spec, dark = dark)
+    override fun draw(spec: DiagramSpec, paper: FigurePaper): Bitmap = DiagramRenderer.render(spec, paper = paper)
 
     override fun describe(spec: DiagramSpec): String = "title=${spec.title} profile=${spec.profile} nodes=${spec.nodes.size}"
 }

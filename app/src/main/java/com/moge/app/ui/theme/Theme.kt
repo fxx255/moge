@@ -17,11 +17,13 @@ import com.moge.app.data.prefs.DisplaySettings
 import com.moge.app.data.prefs.ListMarkerSettings
 import com.moge.app.data.prefs.ThemeContrast
 import com.moge.app.data.prefs.ThemePreferences
+import com.moge.app.imaging.FigurePaper
 import com.moge.app.ui.localization.AppLanguageProvider
 
 val LocalPaperColors = staticCompositionLocalOf { PaperExtras }
 internal val LocalThemePreferences = staticCompositionLocalOf { ThemePreferences() }
 private val LocalWorld = staticCompositionLocalOf<World?> { null }
+private val LocalFigurePaper = staticCompositionLocalOf { FigurePaper.LIGHT }
 private val LocalEnhancedContrast = staticCompositionLocalOf { false }
 
 // Slightly softer controls retain the paper theme's restrained geometry.
@@ -63,6 +65,7 @@ fun MogeTheme(
                 LocalAppTypeface provides typeface,
                 LocalListMarkerSettings provides listMarkers.normalized(),
                 LocalPaperColors provides palette.paper,
+                LocalFigurePaper provides remember(palette, enhanced) { palette.figurePaper(enhanced) },
                 LocalWorld provides palette.world,
                 LocalEnhancedContrast provides enhanced,
                 LocalPaperMotionEnabled provides motionEnabled,
@@ -86,6 +89,8 @@ object MogeTheme {
         @Composable @ReadOnlyComposable get() = motionEnabled && !enhancedContrast
     val paper: PaperColors
         @Composable @ReadOnlyComposable get() = LocalPaperColors.current
+    internal val figurePaper: FigurePaper
+        @Composable @ReadOnlyComposable get() = LocalFigurePaper.current
     internal val world: World?
         @Composable @ReadOnlyComposable get() = LocalWorld.current
     internal val enhancedContrast: Boolean

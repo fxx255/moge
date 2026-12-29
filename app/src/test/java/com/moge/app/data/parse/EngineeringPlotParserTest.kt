@@ -24,14 +24,11 @@ class EngineeringPlotParserTest {
     }
 
     private fun roundTrip(model: ReplyFigure.Plot) {
-        val json = FigureSpecEditor.source(model)
-        assertEquals(json, model, FigureSpecEditor.parse(model, json))
-        assertEquals(model, FigureSpecEditor.quick(model, FigureFields.from(model)))
         val ledger = storage.encodeToString(PlotSpec.serializer(), model.spec)
         assertEquals(model.spec, Json.decodeFromString(PlotSpec.serializer(), ledger))
     }
 
-    @Test fun guideExamplesWorkUnmodifiedThroughBothProtocolsAndTheEditor() = runBlocking {
+    @Test fun guideExamplesWorkUnmodifiedThroughBothProtocolsAndStorage() = runBlocking {
         val kinds = FigureToolCatalog.definitions.first()["parameters"]!!.jsonObject["properties"]!!
             .jsonObject["kind"]!!.jsonObject["enum"]!!.jsonArray.map { it.jsonPrimitive.content }
         for (kind in families) {
@@ -76,26 +73,6 @@ class EngineeringPlotParserTest {
             }
             assertNull(draft.copy(completed = true).previewModel())
             assertTrue(ReplyParser.parse("""{"plots":[$spec]}""").warnings.isNotEmpty())
-        }
-    }
-
-    @Test fun quickEditControlsValidateDomainSpecificLimitsAndRoundTrip() {
-        val bode = plot(examples("bode").first())
-        val fields = FigureFields("实测范围", "1", "100", "-36", "22")
-        val cropped = FigureSpecEditor.quick(bode, fields) as ReplyFigure.Plot
-        assertEquals(fields, FigureFields.from(cropped))
-        assertTrue(cropped.spec.x.fixed)
-        roundTrip(cropped)
-        assertThrows(IllegalArgumentException::class.java) {
-            FigureSpecEditor.quick(bode, fields.copy(xMin = "-1"))
-        }
-        val timing = plot(examples("timing").first())
-        assertFalse(FigureSpecEditor.supportsRanges(timing))
-        val edited = FigureSpecEditor.quick(timing, FigureFields("CLK", timeStep = "2.5")) as ReplyFigure.Plot
-        assertEquals(2.5, edited.spec.timing!!.step, 0.0)
-        roundTrip(edited)
-        assertThrows(IllegalArgumentException::class.java) {
-            FigureSpecEditor.quick(timing, FigureFields("CLK", timeStep = "0"))
         }
     }
 

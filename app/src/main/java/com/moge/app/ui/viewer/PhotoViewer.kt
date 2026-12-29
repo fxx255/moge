@@ -49,9 +49,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
-import androidx.hilt.navigation.compose.hiltViewModel
-import com.moge.app.data.db.FigureOwner
-import com.moge.app.data.parse.ReplyFigure
 import com.moge.app.data.image.QuestionPhotoFiles
 import com.moge.app.data.image.GallerySaveRepository
 import com.moge.app.ui.markdown.LocalFigurePathResolver
@@ -64,9 +61,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal data class ViewerSelection(val paths: List<String>, val index: Int, val owner: FigureOwner? = null)
-
-private data class FigureLookup(val spec: ReplyFigure? = null, val loading: Boolean = false)
+internal data class ViewerSelection(val paths: List<String>, val index: Int, val generated: Boolean = false)
 
 /**
  * 全屏看图：左右翻页、双指 / 双击缩放、下拉关闭，顶栏可保存到相册与系统分享。
@@ -81,8 +76,7 @@ internal fun PhotoViewer(
     onDismiss: () -> Unit,
     rotatable: Boolean = false,
     preferProcessed: Boolean = true,
-    figureOwner: FigureOwner? = null,
-    figures: FigureViewerViewModel? = if (figureOwner == null) null else hiltViewModel<FigureViewerViewModel>(),
+    generated: Boolean = false,
 ) {
     val strings = rememberAppStrings()
     if (paths.isEmpty()) {
@@ -93,11 +87,9 @@ internal fun PhotoViewer(
     val gallery = remember(context) { GallerySaveRepository(context) }
     val scope = rememberCoroutineScope()
     val resolver = LocalFigurePathResolver.current
-    val defaultDark = MogeTheme.paper.isChalk
-    var dark by rememberSaveable(defaultDark) { mutableStateOf(defaultDark) }
-    var pages by remember(paths) { mutableStateOf(paths) }
-    var editing by remember { mutableStateOf(false) }
-    var permissionPaper by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val paper = MogeTheme.figurePaper
+    val background = if (generated) Color(paper.background) else Color.Black
+    val foreground = if (generated) MaterialTheme.colorScheme.onSurface else Color.White
     var busy by remember { mutableStateOf(false) }
     var permissionTarget by rememberSaveable { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -106,18 +98,13 @@ internal fun PhotoViewer(
         pageCount = { paths.size },
     )
 
-    val page = pagerState.currentPage.coerceIn(pages.indices)
-    val current = pages[page]
-    // Dialog has its own composition. Observe the lookup in its launcher as well:
-    // a fast cache hit can arrive before the dialog obtains its first snapshot.
-    var lookup by remember(current, figures) { mutableStateOf(FigureLookup(loading = figures != null)) }
-    LaunchedEffect(current, figures) { lookup = FigureLookup(figures?.read(current)) }
-    val (figure, reading) = lookup
+    val page = pagerState.currentPage.coerceIn(paths.indices)
+    val current = paths[page]
 
     // 每次操作前都重新解析：用户可能刚在设置里清过图表缓存，或者切换过日夜主题
     fun withCurrentFile(
         processed: Boolean = preferProcessed, storedPath: String? = null,
-        paper: Boolean? = figure?.let { dark }, sharing: Boolean = false,
+        sharing: Boolean = false,
         action: suspend (String) -> String?,
     ) {
         if (busy || permissionTarget != null) return
@@ -126,13 +113,15 @@ internal fun PhotoViewer(
         message = null
         scope.launch {
             try {
-                if (paper != null) {
-                    val spec = figures?.read(stored) ?: error(strings.text(R.string.ui_image_file_missing_831f9))
+                // Read the selected page only on demand. A bitmap-only import
+                // or an unreadable ledger still supports ordinary save and share.
+                val spec = if (generated) resolver.readExportSpec(stored) else null
+                if (spec != null) {
                     message = withFigurePng(context, spec, paper, sharing, action)
                     return@launch
                 }
                 val path = withContext(Dispatchers.IO) {
-                    resolver.resolve(stored, defaultDark)?.let { if (processed) QuestionPhotoFiles.displayPath(it) else it }
+                    resolver.resolve(stored, paper)?.let { if (processed) QuestionPhotoFiles.displayPath(it) else it }
                 }
                     ?: error(strings.text(R.string.ui_image_file_missing_831f9))
                 message = action(path)
@@ -148,8 +137,8 @@ internal fun PhotoViewer(
         }
     }
 
-    fun saveToGallery(stored: String, paper: Boolean?) {
-        withCurrentFile(storedPath = stored, paper = paper) { path ->
+    fun saveToGallery(stored: String) {
+        withCurrentFile(storedPath = stored) { path ->
             val result = withContext(Dispatchers.IO) { gallery.save(path) }
             if (result.alreadySaved) strings.text(R.string.ui_image_already_saved)
             else strings.text(R.string.ui_saved_to_album_1_s_3135c, result.album)
@@ -157,28 +146,25 @@ internal fun PhotoViewer(
     }
     val legacyPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val target = permissionTarget
-        val paper = permissionPaper
         permissionTarget = null
-        permissionPaper = null
-        if (granted && target != null) saveToGallery(target, paper)
+        if (granted && target != null) saveToGallery(target)
         else if (!granted) message = strings.text(R.string.ui_storage_permission_is_needed_to_save_aa370)
     }
     fun requestSave() {
-        if (busy || permissionTarget != null || reading || editing) return
-        val paper = figure?.let { dark }
+        if (busy || permissionTarget != null || pagerState.isScrollInProgress) return
         if (galleryNeedsLegacyPermission() &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
                 PackageManager.PERMISSION_GRANTED) {
             permissionTarget = current
-            permissionPaper = paper
             legacyPermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-        } else saveToGallery(current, paper)
+        } else saveToGallery(current)
     }
 
-    val idle = !busy && permissionTarget == null && !editing
+    val idle = !busy && permissionTarget == null
+    val canExport = idle && !pagerState.isScrollInProgress
     // Gestures can retain an older callback while an export is in progress.
     fun dismissIfIdle() {
-        if (!busy && permissionTarget == null && !editing) onDismiss()
+        if (!busy && permissionTarget == null) onDismiss()
     }
 
     LaunchedEffect(message) {
@@ -193,7 +179,8 @@ internal fun PhotoViewer(
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         Column(
-            modifier = Modifier.fillMaxSize().background(Color.Black).testTag("photo-viewer"),
+            modifier = Modifier.fillMaxSize().background(background).testTag("photo-viewer")
+                .then(if (generated) Modifier.safeDrawingPadding() else Modifier),
         ) {
             Row(
                 modifier = Modifier
@@ -203,19 +190,19 @@ internal fun PhotoViewer(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onDismiss, enabled = idle) {
-                    Icon(Icons.Filled.Close, contentDescription = strings.text(R.string.ui_close_6c14b), tint = Color.White)
+                    Icon(Icons.Filled.Close, contentDescription = strings.text(R.string.ui_close_6c14b), tint = foreground)
                 }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     if (paths.size > 1) {
                         Text(
                             text = "${page + 1} / ${paths.size}",
-                            color = Color.White,
+                            color = foreground,
                             style = MaterialTheme.typography.labelLarge.copy(fontFamily = MonoFamily),
                         )
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
-                    if (rotatable && figureOwner == null) {
+                    if (rotatable && !generated) {
                         IconButton(
                             enabled = idle,
                             onClick = {
@@ -225,16 +212,19 @@ internal fun PhotoViewer(
                                 }
                             },
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.RotateLeft, contentDescription = strings.text(R.string.ui_rotate_left_90_degrees_11e91), tint = Color.White)
+                            Icon(Icons.AutoMirrored.Filled.RotateLeft, contentDescription = strings.text(R.string.ui_rotate_left_90_degrees_11e91), tint = foreground)
                         }
                     }
-                    if (figure == null) {
-                        IconButton(enabled = idle && !reading, onClick = ::requestSave) {
-                            Icon(Icons.Filled.Download, contentDescription = strings.text(R.string.ui_save_to_gallery_f32a9), tint = Color.White)
+                    val saveIcon: @Composable () -> Unit = {
+                        IconButton(enabled = canExport, onClick = ::requestSave) {
+                            Icon(Icons.Filled.Download,
+                                contentDescription = strings.text(R.string.ui_save_to_gallery_f32a9),
+                                tint = if (generated) MaterialTheme.colorScheme.primary else foreground)
                         }
                     }
+                    if (!generated) saveIcon()
                     IconButton(
-                        enabled = idle && !reading,
+                        enabled = canExport,
                         onClick = {
                             withCurrentFile(sharing = true) { path ->
                                 shareImage(context, path)
@@ -242,8 +232,9 @@ internal fun PhotoViewer(
                             }
                         },
                     ) {
-                        Icon(Icons.Filled.Share, contentDescription = strings.text(R.string.ui_share_7a924), tint = Color.White)
+                        Icon(Icons.Filled.Share, contentDescription = strings.text(R.string.ui_share_7a924), tint = foreground)
                     }
+                    if (generated) saveIcon()
                 }
             }
 
@@ -254,8 +245,8 @@ internal fun PhotoViewer(
                     userScrollEnabled = idle,
                 ) { page ->
                     ZoomableImage(
-                        storedPath = pages[page],
-                        figureDark = dark.takeIf { figures != null },
+                        storedPath = paths[page],
+                        foreground = foreground,
                         pageLabel = strings.text(R.string.ui_image_1_s_of_2_s_bffc8, page + 1, paths.size),
                         onTapToClose = ::dismissIfIdle,
                         onSwipeDownToClose = ::dismissIfIdle,
@@ -263,7 +254,7 @@ internal fun PhotoViewer(
                     )
                 }
                 // A brief export receipt must not shift the graph under a pinch or pan.
-                if (figureOwner != null) message?.let { text ->
+                if (generated) message?.let { text ->
                     Text(
                         text = text, color = Color.White, style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.align(Alignment.BottomCenter)
@@ -275,21 +266,7 @@ internal fun PhotoViewer(
                 }
             }
 
-            if (figure != null && figures != null && figureOwner != null) {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    FigureActions(dark, idle && !pagerState.isScrollInProgress,
-                        onPaper = { dark = it }, onEdit = { editing = true }, onSave = ::requestSave)
-                }
-                if (editing) {
-                    FigureEditorDialog(figure, onClose = { editing = false }) { updated ->
-                        val replacement = figures.apply(figureOwner, pages, page, dark, updated)
-                        pages = pages.toMutableList().also { it[page] = replacement }
-                        editing = false
-                        message = strings.text(R.string.figure_redrawn)
-                    }
-                }
-            }
-            if (figureOwner == null) message?.let { text ->
+            if (!generated) message?.let { text ->
                 Text(
                     text = text,
                     color = Color.White,

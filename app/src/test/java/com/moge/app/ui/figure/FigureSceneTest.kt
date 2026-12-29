@@ -1,10 +1,12 @@
 package com.moge.app.ui.figure
 
+import com.moge.app.imaging.FigurePaper
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Path
 import android.graphics.PathMeasure
+import com.moge.app.core.LatexEngine
 import com.moge.app.data.parse.LiveFigureDraft
 import com.moge.app.data.parse.ReplyFigure
 import com.moge.app.data.parse.previewModel
@@ -13,9 +15,11 @@ import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -23,6 +27,9 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [33], application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FigureSceneTest {
+    // Plain Application skips MogeApplication.onCreate; plot labels can be the first TeX user.
+    @Before fun prepareMath() { LatexEngine.init(RuntimeEnvironment.getApplication()) }
+
     private fun model(json: String, type: String = "plot", complete: Boolean = false) =
         LiveFigureDraft(1, type, Json.parseToJsonElement(json).jsonObject, complete).previewModel()
 
@@ -146,7 +153,7 @@ class FigureSceneTest {
 
     @Test fun diagramNodesRoutesAndLabelsAreIndependentlyDrawable() {
         val spec = model("""{"title":"信号处理链路","nodes":[{"id":"in","label":"输入","shape":"io"},{"id":"b","label":"低通滤波器"},{"id":"d","label":"采样保持"},{"id":"out","label":"输出","shape":"io"}],"edges":[{"from":"in","to":"b"},{"from":"b","to":"d","label":"x(t)"},{"from":"d","to":"out"}]}""", "diagram", true) as ReplyFigure.Diagram
-        val ink = DiagramRenderer.scene(spec.spec, false)
+        val ink = DiagramRenderer.scene(spec.spec, FigurePaper.LIGHT)
         assertTrue(ink.wide)
         assertEquals(3, ink.parts.count { it.phase == FigureScene.Phase.STROKE })
         assertEquals(4, ink.parts.count { it.phase == FigureScene.Phase.NODE })

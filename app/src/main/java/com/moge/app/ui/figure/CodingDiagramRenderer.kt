@@ -2,7 +2,7 @@ package com.moge.app.ui.figure
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
+import com.moge.app.imaging.FigurePaper
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -21,9 +21,9 @@ object CodingDiagramRenderer {
         operator fun times(value: Float) = P(x * value, y * value)
         fun unit(): P = this * (1f / hypot(x, y).coerceAtLeast(.001f))
     }
-    private class Drawing(val canvas: Canvas, dark: Boolean) {
-        val background = if (dark) DiagramRenderer.DARK_BACKGROUND else Color.WHITE
-        val ink = if (dark) 0xFFDDE1E3.toInt() else 0xFF253341.toInt()
+    private class Drawing(val canvas: Canvas, paper: FigurePaper) {
+        val background = paper.background
+        val ink = paper.encoderInk
         val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = ink; style = Paint.Style.STROKE; strokeWidth = 2.6f
             strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND
@@ -71,7 +71,7 @@ object CodingDiagramRenderer {
         }
     }
 
-    fun render(spec: DiagramSpec, widthPx: Int, heightPx: Int, dark: Boolean, fitCanvas: Boolean = false): Bitmap {
+    fun render(spec: DiagramSpec, widthPx: Int, heightPx: Int, paper: FigurePaper, fitCanvas: Boolean = false): Bitmap {
         val code = requireNotNull(spec.coding) { "缺少编码参数" }
         val cyclic = spec.profile == DiagramLayoutProfile.CYCLIC_ENCODER
         val stateGraph = spec.profile == DiagramLayoutProfile.CONVOLUTIONAL_STATE_GRAPH
@@ -91,7 +91,7 @@ object CodingDiagramRenderer {
         // Floor both axes: independent rounding can exceed the shared 8-megapixel budget.
         val bitmap = Bitmap.createBitmap(floor(width * scale).toInt().coerceAtLeast(1),
             floor(height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-        val d = Drawing(Canvas(bitmap).apply { scale(scale, scale) }, dark)
+        val d = Drawing(Canvas(bitmap).apply { scale(scale, scale) }, paper)
         d.canvas.drawColor(d.background)
         val title = spec.title.ifBlank {
             when {

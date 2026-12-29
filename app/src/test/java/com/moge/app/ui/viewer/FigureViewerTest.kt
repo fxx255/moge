@@ -8,29 +8,41 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.room.Room
-import com.moge.app.data.db.*
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.moge.app.data.figure.DiagramImageStore
 import com.moge.app.data.figure.PlotImageStore
 import com.moge.app.data.figure.StoredFigureResolver
 import com.moge.app.data.image.GalleryTestProvider
 import com.moge.app.data.parse.ReplyFigure
+import com.moge.app.data.prefs.Appearance
+import com.moge.app.data.prefs.ThemeContrast
+import com.moge.app.data.prefs.ThemePreferences
+import com.moge.app.data.prefs.ThemeStyle
+import com.moge.app.domain.diagram.DiagramNode
+import com.moge.app.domain.diagram.DiagramNodeShape
+import com.moge.app.domain.diagram.DiagramSpec
 import com.moge.app.domain.plot.Axis
 import com.moge.app.domain.plot.PlotSpec
 import com.moge.app.domain.plot.Series
-import com.moge.app.domain.plot.TimingSignal
-import com.moge.app.domain.plot.TimingSpec
+import com.moge.app.domain.plot.ShadeRegion
+import com.moge.app.ui.figure.DiagramRenderer
 import com.moge.app.ui.figure.PlotBitmapRenderer
+import com.moge.app.ui.figure.plotScene
+import com.moge.app.ui.markdown.FigureImageCache
+import com.moge.app.ui.markdown.FigureImageKey
+import com.moge.app.ui.markdown.InlineFigure
 import com.moge.app.ui.markdown.LocalFigurePathResolver
+import com.moge.app.ui.photo.PhotoEdits
+import com.moge.app.ui.photo.ThumbnailCache
+import com.moge.app.ui.theme.LocalThemePreferences
 import com.moge.app.ui.theme.MogeTheme
+import com.moge.app.ui.theme.appearancePalette
 import java.io.File
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Rule
@@ -49,44 +61,37 @@ import org.robolectric.shadows.ShadowDialog
 class FigureViewerTest {
     @get:Rule val compose = createComposeRule()
     private val context get() = RuntimeEnvironment.getApplication()
-    private lateinit var db: MogeDatabase
     private lateinit var plots: PlotImageStore
     private lateinit var store: StoredFigureResolver
-    private lateinit var model: FigureViewerViewModel
     private lateinit var media: GalleryTestProvider
-    private val owner = FigureOwner.Answer("answer")
-    private val spec = PlotSpec("函数与交点", Axis("x", min = -3.0, max = 3.0), Axis("y"),
+    private val spec = PlotSpec("直线与抛物线围成的区域", Axis("x", min = -.5, max = 2.5), Axis("y"),
         series = listOf(Series(label = "y = x²", expr = "x^2"),
-            Series(label = "y = x + 2", expr = "x+2", colorIndex = 1)), legend = true)
+            Series(label = "y = 2x", expr = "2*x", style = "dashed", colorIndex = 5),
+            Series(label = "交点", points = listOf(0.0 to 0.0, 2.0 to 4.0), style = "marker", colorIndex = 4)),
+        shades = listOf(ShadeRegion(0.0, 2.0, "2*x", "x^2", colorIndex = 2)), legend = true)
     private lateinit var path: String
 
-    @Before fun setup() = runBlocking {
-        db = Room.inMemoryDatabaseBuilder(context, MogeDatabase::class.java).allowMainThreadQueries().build()
+    @Before fun setup() {
         plots = PlotImageStore(context)
         store = StoredFigureResolver(plots, DiagramImageStore(context))
-        model = FigureViewerViewModel(store, FigureRevisionRepository(db.conversationDao(), db.notebookDao(), Dispatchers.IO))
         media = GalleryTestProvider(context)
         ShadowContentResolver.registerProviderInternal("media", media)
-        path = checkNotNull(plots.render(spec, false))
-        db.conversationDao().insertConversation(ConversationEntity("c", "绘图"))
-        db.requestDao().insertMessage(MessageEntity("answer", "c", "assistant", "如图",
-            imagePaths = RequestRepository.encodePathList(listOf(path, "", path))))
+        path = checkNotNull(plots.render(spec, true))
     }
-    @After fun close() = db.close()
 
-    private fun show(fontScale: Float = 1f) {
+    private fun show(fontScale: Float = 1f, paths: List<String> = listOf(path), index: Int = 0) {
         compose.setContent {
-            CompositionLocalProvider(LocalFigurePathResolver provides store) {
-                MogeTheme {
+            CompositionLocalProvider(LocalFigurePathResolver provides store,
+                LocalThemePreferences provides ThemePreferences(ThemeStyle.FRAME)) {
+                MogeTheme(Appearance.CHALK) {
                     val density = LocalDensity.current.density
                     CompositionLocalProvider(LocalDensity provides Density(density, fontScale)) {
-                        PhotoViewer(listOf(path, path), 1, {}, figureOwner = owner, figures = model)
+                        PhotoViewer(paths, index, {}, generated = true)
                     }
                 }
             }
         }
-        waitFor(hasText("微调参数") and isEnabled())
-        waitFor(hasContentDescription("图片 2，共 2 张"))
+        waitFor(hasContentDescription("图片 " + (index + 1) + "，共 " + paths.size + " 张"))
     }
 
     private fun waitFor(matcher: SemanticsMatcher) {
@@ -107,77 +112,99 @@ class FigureViewerTest {
         }
     }
 
-    private fun persisted() = runBlocking {
-        RequestRepository.decodePathListStrict(checkNotNull(db.conversationDao().getMessage("answer")).imagePaths)
+    @Test fun liveAndCachedDrawingsUseTheSamePaperAcrossEveryAppearance() {
+        val diagram = DiagramSpec("采样", nodes = listOf(DiagramNode("a", "LPF", DiagramNodeShape.BLOCK)))
+        val original = checkNotNull(DiagramImageStore(context).render(diagram, false))
+        val variants = mutableSetOf<String>()
+        val output = File("build/ui-preview/figure-paper").apply { mkdirs() }
+        for (style in ThemeStyle.entries) for (dark in listOf(false, true)) {
+            val palette = appearancePalette(style, dark, false)
+            val paper = palette.figurePaper(false)
+            val expected = palette.colors.surface.toArgb()
+            val theme = PlotBitmapRenderer.Theme.forPaper(paper)
+            assertEquals(expected, plotScene(spec, 720, 2f, theme).background)
+            assertEquals(expected, DiagramRenderer.scene(diagram, paper).background)
+            for (source in listOf(path, original)) {
+                val variant = checkNotNull(store.resolve(source, paper))
+                assertTrue(variants.add(variant))
+                assertEquals(store.readSpec(source), store.readSpec(variant))
+                val image = checkNotNull(BitmapFactory.decodeFile(variant))
+                try { assertEquals(expected, image.getPixel(0, 0)) }
+                finally { image.recycle() }
+                if (source == path) File(variant).copyTo(File(output, style.name + "-" + dark + ".png"), overwrite = true)
+            }
+        }
+        assertEquals(1, plots.dir().listFiles()!!.count { it.extension == "json" })
     }
 
-    @Test fun quickAndRawModesKeepChangesUntilSuccessfulLocalApply() {
-        show()
-        capture("01-chart")
-        compose.onNodeWithText("微调参数").performClick()
-        capture("02-quick")
-        compose.onNodeWithTag("figure-title").performTextReplacement("局部放大")
-        compose.onNodeWithTag("xMin").performTextReplacement("7")
-        compose.onNodeWithText("应用并重绘").performClick()
-        waitFor(hasText("检查标题和范围", substring = true))
-        assertEquals(listOf(path, "", path), persisted())
-        compose.onNodeWithTag("xMin").performTextReplacement("-1")
-        compose.onNodeWithText("JSON").performClick()
-        waitFor(hasTestTag("figure-json"))
-        compose.onNodeWithTag("figure-json").assertTextContains("局部放大", substring = true)
-        capture("03-source")
-        compose.onNodeWithText("基础").performClick()
-        waitFor(hasTestTag("figure-title"))
-        compose.onNodeWithTag("figure-title").assertTextContains("局部放大")
-        compose.onNodeWithText("应用并重绘").performClick()
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag("figure-editor").fetchSemanticsNodes().isEmpty() }
-        waitFor(hasText("微调参数") and isEnabled())
-        val result = persisted()
-        assertEquals(listOf(path, ""), result.take(2))
-        assertNotEquals(path, result.last())
-        assertEquals(ReplyFigure.Plot(spec), store.readSpec(path))
-        val replacement = store.readSpec(result.last()) as ReplyFigure.Plot
-        assertEquals("局部放大", replacement.spec.title)
-        assertEquals(-1.0, replacement.spec.x.min!!, 0.0)
-        plots.clearPngs()
-        assertTrue(File(requireNotNull(store.resolve(result.last(), true))).length() > 0L)
-        assertTrue(File(requireNotNull(store.resolve(path, false))).length() > 0L)
+    @Test fun darkToDarkThemeSwitchDoesNotReuseStaleInlineColors() {
+        var style by mutableStateOf(ThemeStyle.FRAME)
+        var displayed: ThemeStyle? = null
+        val revision = PhotoEdits.revision.value
+        try {
+            compose.setContent {
+                val current = style
+                CompositionLocalProvider(LocalFigurePathResolver provides store, LocalThemePreferences provides
+                    ThemePreferences(current, ThemeContrast.ENHANCED)) {
+                    MogeTheme(Appearance.CHALK) {
+                        InlineFigure(path, {}, onDisplayed = { displayed = current })
+                    }
+                }
+            }
+            for (next in listOf(ThemeStyle.FRAME, ThemeStyle.KEYIN, ThemeStyle.FRAME)) {
+                if (style != next) compose.runOnIdle { displayed = null; style = next }
+                compose.waitUntil(10_000) { compose.runOnIdle { displayed == next } }
+                val expected = appearancePalette(next, true, true).figurePaper(true)
+                val key = FigureImageKey(path, expected, revision, store)
+                assertEquals(expected.background, checkNotNull(FigureImageCache.peek(key)).bitmap.getPixel(0, 0))
+            }
+        } finally { FigureImageCache.clear(); ThumbnailCache.clear() }
     }
 
-    @Test fun exportUsesChosenPaperAtPrintResolutionWithoutEditingTheAnswer() {
+    @OptIn(ExperimentalTestApi::class)
+    private fun assertToolbarOnly() {
+        val bounds = compose.onNodeWithTag("photo-viewer").fetchSemanticsNode().boundsInRoot
+        val save = compose.onNodeWithContentDescription("保存到相册").assertIsEnabled().assertIsDisplayed()
+            .assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
+            .fetchSemanticsNode().boundsInRoot
+        val share = compose.onNodeWithContentDescription("分享").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(save.top < bounds.top + 48 && save.right > bounds.right - 24)
+        assertTrue("Save must be right of share: $save, $share", save.left >= share.right)
+        for (text in listOf("微调参数", "白底", "黑板底", "保存单图")) {
+            compose.onNodeWithText(text).assertDoesNotExist()
+        }
+        compose.onNodeWithTag("figure-editor").assertDoesNotExist()
+    }
+
+    @Test fun openingAnOldChalkChartUsesOrbitAndSavesTheSamePaperAtPrintResolution() {
         show()
-        compose.onNodeWithText("黑板底").performClick().assertIsSelected()
-        val before = compose.onNodeWithContentDescription("图片 2，共 2 张").fetchSemanticsNode().boundsInRoot
-        compose.onNodeWithText("保存单图").performClick()
-        compose.waitUntil(10_000) { media.rows.values.singleOrNull()?.length()?.let { it > 0 } == true }
-        waitFor(hasText("保存单图") and isEnabled())
+        assertToolbarOnly()
+        capture("orbit")
+        val page = compose.onNodeWithContentDescription("图片 1，共 1 张")
+        val before = page.fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithContentDescription("保存到相册").performClick()
+        compose.waitUntil(15_000) { media.rows.values.singleOrNull()?.length()?.let { it > 0 } == true }
+        waitFor(hasContentDescription("保存到相册") and isEnabled())
         val image = checkNotNull(BitmapFactory.decodeFile(media.rows.values.single().path))
         try {
             assertEquals(2400, image.width)
-            assertEquals(PlotBitmapRenderer.Theme.DARK.background, image.getPixel(0, 0))
+            assertEquals(0xFF0F2039.toInt(), image.getPixel(0, 0))
         } finally { image.recycle() }
-        assertEquals(listOf(path, "", path), persisted())
-        assertEquals(before, compose.onNodeWithContentDescription("图片 2，共 2 张").fetchSemanticsNode().boundsInRoot)
-        capture("04-saved")
+        assertEquals(ReplyFigure.Plot(spec), store.readSpec(path))
+        assertEquals(before, page.fetchSemanticsNode().boundsInRoot)
     }
 
-    @Test
-    @Config(qualifiers = "w740dp-h320dp-land-mdpi")
-    fun shortLandscapeCanScrollToBothAxisPairsAndStillReachApply() {
+    @Test @Config(qualifiers = "w740dp-h320dp-land-mdpi")
+    fun landscapeLeavesTheWholeAreaBelowTheToolbarForTheChart() {
         show()
-        capture("05-landscape")
-        compose.onNodeWithText("微调参数").performClick()
-        compose.onNodeWithTag("yMin").performScrollTo().assertIsDisplayed().performTextReplacement("-2")
-        compose.onNodeWithTag("yMax").performScrollTo().assertIsDisplayed().performTextReplacement("6")
-        capture("06-short-editor")
-        compose.onNodeWithText("应用并重绘").assertIsDisplayed().performClick()
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag("figure-editor").fetchSemanticsNodes().isEmpty() }
-        val result = store.readSpec(persisted().last()) as ReplyFigure.Plot
-        assertEquals(-2.0, result.spec.y.min!!, 0.0)
-        assertEquals(6.0, result.spec.y.max!!, 0.0)
+        assertToolbarOnly()
+        val viewer = compose.onNodeWithTag("photo-viewer").fetchSemanticsNode().boundsInRoot
+        val chart = compose.onNodeWithContentDescription("图片 1，共 1 张").fetchSemanticsNode().boundsInRoot
+        assertTrue(chart.height >= viewer.height - 96)
+        capture("orbit-landscape")
     }
 
-    @Test fun reopeningAndPagingBetweenAnInstantLedgerHitAndAPhotoRefreshesActions() {
+    @Test fun reopeningAndPagingBetweenAChartAndAnOldBitmapKeepsTheSameToolbar() {
         val photo = File(context.cacheDir, "legacy.png")
         File(path).copyTo(photo, overwrite = true)
         var visible by mutableStateOf(false)
@@ -185,107 +212,39 @@ class FigureViewerTest {
             CompositionLocalProvider(LocalFigurePathResolver provides store) {
                 MogeTheme {
                     if (visible) PhotoViewer(listOf(path, photo.path), 0, { visible = false },
-                        figureOwner = owner, figures = model)
+                        generated = true)
                 }
             }
         }
         repeat(3) {
             compose.runOnIdle { visible = true }
-            waitFor(hasText("微调参数") and isEnabled())
             waitFor(hasContentDescription("图片 1，共 2 张"))
-            compose.onNodeWithText("保存单图").assertIsEnabled()
+            assertToolbarOnly()
             compose.onNodeWithContentDescription("图片 1，共 2 张").performTouchInput { swipeLeft() }
             waitFor(hasText("2 / 2"))
             waitFor(hasContentDescription("保存到相册") and isEnabled())
-            compose.onNodeWithText("微调参数").assertDoesNotExist()
+            assertToolbarOnly()
             compose.onNodeWithContentDescription("关闭").performClick()
             compose.onNodeWithTag("photo-viewer").assertDoesNotExist()
         }
-        assertEquals(listOf(path, "", path), persisted())
+        assertEquals(ReplyFigure.Plot(spec), store.readSpec(path))
     }
 
-    @Test fun imageWithoutLedgerRemainsViewableAndNeverShowsEditorControls() {
+    @Test fun bitmapWithoutLedgerIsSavedWithoutRecoloringOrResampling() {
         val file = File(context.cacheDir, "imported.png")
         File(path).copyTo(file, overwrite = true)
-        compose.setContent {
-            CompositionLocalProvider(LocalFigurePathResolver provides store) {
-                MogeTheme { PhotoViewer(listOf(file.path), 0, {}, figureOwner = owner, figures = model) }
-            }
-        }
-        waitFor(hasContentDescription("图片 1，共 1 张"))
-        compose.onNodeWithText("微调参数").assertDoesNotExist()
-        compose.onNodeWithText("保存单图").assertDoesNotExist()
-        compose.onNodeWithText("白底").assertDoesNotExist()
-        assertEquals(listOf(path, "", path), persisted())
+        show(paths = listOf(file.path))
+        assertToolbarOnly()
+        compose.onNodeWithContentDescription("保存到相册").performClick()
+        compose.waitUntil(15_000) { media.rows.values.singleOrNull()?.length() == file.length() }
+        assertArrayEquals(file.readBytes(), media.rows.values.single().readBytes())
     }
 
-    @Test
-    @Config(qualifiers = "w320dp-h640dp-mdpi")
-    fun smallScreenWithLargeLabelsKeepsBothActionsInView() {
-        show(fontScale = 1.5f)
-        val root = compose.onNodeWithTag("photo-viewer").fetchSemanticsNode().boundsInRoot
-        for (action in listOf("白底", "黑板底", "微调参数", "保存单图")) {
-            val node = compose.onNodeWithText(action).assertIsDisplayed().fetchSemanticsNode()
-            assertTrue(action, node.positionInRoot.x >= root.left)
-            assertTrue(action, node.positionInRoot.x + node.size.width <= root.right)
-        }
-        capture("07-large-text")
-    }
-
-    @Test
-    @Config(qualifiers = "w640dp-h200dp-land-mdpi")
-    fun editorFitsTheSpaceLeftByALandscapeKeyboard() {
-        compose.setContent {
-            MogeTheme {
-                FigureEditorDialog(ReplyFigure.Plot(spec), {}) { fail("No incomplete range may be committed") }
-            }
-        }
-        compose.onNodeWithTag("yMin").performScrollTo().assertIsDisplayed().performTextReplacement("1")
-        compose.onNodeWithText("应用并重绘").performScrollTo().assertIsDisplayed().performClick()
-        waitFor(hasText("检查标题和范围", substring = true))
-        compose.onNodeWithText("检查标题和范围", substring = true).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithContentDescription("关闭").performScrollTo().assertIsDisplayed()
-    }
-
-    @Test fun timingQuickEditValidatesStepAndRoundTripsThroughJson() {
-        val timing = TimingSpec(5.0, "ns", listOf(TimingSignal("CLK", "0101")))
-        val source = ReplyFigure.Plot(PlotSpec(title = "采样时钟", timing = timing))
-        var applied: ReplyFigure? = null
-        compose.setContent {
-            MogeTheme { FigureEditorDialog(source, {}) { applied = it } }
-        }
-        compose.onNodeWithTag("xMin").assertDoesNotExist()
-        compose.onNodeWithTag("figure-step").performTextReplacement("-1")
-        compose.onNodeWithText("应用并重绘").performClick()
-        waitFor(hasText("时间步长", substring = true))
-        assertNull(applied)
-        compose.onNodeWithTag("figure-step").performTextReplacement("2.5")
-        compose.onNodeWithText("JSON").performClick()
-        waitFor(hasTestTag("figure-json"))
-        compose.onNodeWithTag("figure-json").assertTextContains("2.5", substring = true)
-        compose.onNodeWithText("基础").performClick()
-        waitFor(hasTestTag("figure-step"))
-        capture("08-timing")
-        compose.onNodeWithText("应用并重绘").performClick()
-        compose.waitUntil(10_000) { applied != null }
-        assertEquals(ReplyFigure.Plot(source.spec.copy(timing = timing.copy(step = 2.5))), applied)
-    }
-
-    @Test fun staleEditsAreRejectedAndTheJsonDraftIsNotLost() {
-        show()
-        compose.onNodeWithText("微调参数").performClick()
-        compose.onNodeWithText("JSON").performClick()
-        waitFor(hasTestTag("figure-json"))
-        compose.onNodeWithTag("figure-json").performTextReplacement("{")
-        compose.onNodeWithText("应用并重绘").performClick()
-        waitFor(hasText("图表规格无效", substring = true))
-        compose.onNodeWithTag("figure-json").assertTextContains("{")
-        compose.onNodeWithText("还原").performClick()
-        compose.onNodeWithTag("figure-title").performTextReplacement("暂存")
-        runBlocking { db.conversationDao().deleteConversations(listOf("c")) }
-        compose.onNodeWithText("应用并重绘").performClick()
-        waitFor(hasText("无法重绘", substring = true))
-        compose.onNodeWithTag("figure-title").assertTextContains("暂存")
-        assertEquals(ReplyFigure.Plot(spec), store.readSpec(path))
+    @Test @Config(qualifiers = "w320dp-h640dp-mdpi")
+    fun narrowScreenWithLargeLabelsKeepsBothIconsInView() {
+        show(fontScale = 1.5f, paths = listOf(path, path), index = 1)
+        assertToolbarOnly()
+        compose.onNodeWithText("2 / 2").assertIsDisplayed()
+        capture("orbit-large-text")
     }
 }

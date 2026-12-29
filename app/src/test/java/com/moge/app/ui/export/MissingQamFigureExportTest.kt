@@ -1,5 +1,10 @@
 package com.moge.app.ui.export
 
+import com.moge.app.data.prefs.ThemedSettings
+import com.moge.app.data.prefs.ThemePreferences
+import com.moge.app.data.prefs.ThemeStyle
+import com.moge.app.imaging.FigurePaper
+import kotlinx.coroutines.flow.flowOf
 import android.app.Application
 import android.graphics.BitmapFactory
 import com.moge.app.core.LatexEngine
@@ -70,7 +75,8 @@ class MissingQamFigureExportTest {
         coEvery { model.chatStreaming(any(), any(), any(), any(), any(), any(), any(), any<suspend (StreamEvent) -> Unit>()) } returns
             ReplyParser.parse(buildJsonObject { put("diagrams", JsonArray(listOf(receiver))) }.toString())
         val settings = mockk<SettingsRepository> {
-            coEvery { current() } returns UserSettings(appearance = Appearance.CHALK)
+            io.mockk.every { themedSettings } returns flowOf(ThemedSettings(
+                UserSettings(appearance = Appearance.CHALK), ThemePreferences(ThemeStyle.FRAME)))
         }
         val plots = PlotImageStore(context)
         val diagrams = DiagramImageStore(context)
@@ -84,6 +90,7 @@ class MissingQamFigureExportTest {
             assertTrue(File(path).isFile)
             val bitmap = requireNotNull(BitmapFactory.decodeFile(path))
             assertTrue(bitmap.width > 500 && bitmap.height > 100)
+            assertEquals(0xFF0F2039.toInt(), bitmap.getPixel(0, 0))
             bitmap.recycle()
         }
         val resolver = StoredFigureResolver(plots, diagrams)
@@ -94,7 +101,7 @@ class MissingQamFigureExportTest {
             assertTrue(result.pages.isNotEmpty())
             if (System.getenv("FIGURE_LAYOUT_EXPORT_SAMPLES") == "1") {
                 val folder = File("build/figure-layout-samples").apply { mkdirs() }
-                File(requireNotNull(resolver.resolve(paths[2], false))).copyTo(File(folder, "qam-receiver-paper.png"), overwrite = true)
+                File(requireNotNull(resolver.resolve(paths[2], FigurePaper.LIGHT))).copyTo(File(folder, "qam-receiver-paper.png"), overwrite = true)
                 result.pages.forEachIndexed { index, page -> page.copyTo(File(folder, "qam-restored-export-${index + 1}.png"), overwrite = true) }
             }
         } finally { result.files.close(force = true) }

@@ -1,5 +1,6 @@
 package com.moge.app.data.figure
 
+import com.moge.app.imaging.FigurePaper
 import android.content.Context
 import android.graphics.Bitmap
 import com.moge.app.domain.plot.PlotSpec
@@ -26,13 +27,13 @@ class PlotImageStore @Inject constructor(
     serializer = PlotSpec.serializer(),
     renderVersion = "p6",
 ) {
-    override fun draw(spec: PlotSpec, dark: Boolean): Bitmap {
+    override fun draw(spec: PlotSpec, paper: FigurePaper): Bitmap {
         val metrics = context.resources.displayMetrics
         // 按短边定宽：横屏时重画也得到同样的图，不会因为屏幕变宽而把字缩小
         val shortSide = minOf(metrics.widthPixels, metrics.heightPixels)
         val widthPx = plotWidth(shortSide)
         val heightPx = spec.plotHeight(widthPx)
-        val theme = if (dark) PlotBitmapRenderer.Theme.DARK else PlotBitmapRenderer.Theme.LIGHT
+        val theme = PlotBitmapRenderer.Theme.forPaper(paper)
         return PlotBitmapRenderer(metrics.density, theme).render(spec, widthPx, heightPx)
     }
 

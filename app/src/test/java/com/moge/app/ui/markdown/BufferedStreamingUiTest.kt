@@ -138,6 +138,36 @@ class BufferedStreamingUiTest {
         compose.onNodeWithTag("figure-slot-0").assertExists()
     }
 
+    @Test fun motionDoesNotClipTheExplanationWhenItsFigureFirstAppears() {
+        var motion by mutableStateOf(true)
+        text = "根据上面的条件，图中的交点就是下面要求的两个解。".repeat(3) + "\n[[FIGURE:1]]"
+        fun capture() = compose.runOnIdle {
+            val view = native().single()
+            Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
+        }
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.setContent {
+                root = LocalView.current
+                MogeTheme {
+                    CompositionLocalProvider(LocalPaperMotionEnabled provides motion) {
+                        StreamingMarkdownBody(text)
+                    }
+                }
+            }
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithTag("figure-pending-0").assertExists()
+            val first = capture()
+            try {
+                compose.runOnIdle { motion = false }
+                compose.mainClock.advanceTimeBy(320)
+                val full = capture()
+                try { assertTrue("All preceding lines must already be visible", first.sameAs(full)) }
+                finally { full.recycle() }
+            } finally { first.recycle() }
+        } finally { compose.mainClock.autoAdvance = true }
+    }
+
     @Test fun `stopped replies release incomplete source with large fonts and disabled animations in either theme`() {
         text = "已收到的内容 ${'$'}\\frac{x+1"
         render()

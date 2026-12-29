@@ -65,7 +65,7 @@ internal fun EngineeringInk.poleZero(model: PoleZeroSpec) {
         scene.layer("roc", Phase.FILL, bounds = b) { c ->
             c.withSave {
                 clipRect(b)
-                val shade = tint(green, if (theme == PlotBitmapRenderer.Theme.DARK) 40 else 27)
+                val shade = tint(green, if (theme.dark) 40 else 27)
                 if (z) {
                     val area = Path().apply {
                         fillType = Path.FillType.EVEN_ODD

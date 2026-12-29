@@ -3,14 +3,21 @@ package com.moge.app.ui.theme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import com.moge.app.data.prefs.ThemeStyle
+import com.moge.app.imaging.FigurePaper
 
 @Immutable
 internal data class AppearancePalette(
     val colors: ColorScheme,
     val paper: PaperColors,
     val world: World? = null,
-)
+) {
+    fun figurePaper(enhanced: Boolean): FigurePaper =
+        if (world == null && !enhanced) FigurePaper.classic(paper.isChalk)
+        else FigurePaper(paper.isChalk, colors.surface.toArgb(), colors.onSurface.toArgb(),
+            colors.onSurfaceVariant.toArgb(), enhanced)
+}
 
 private val DefaultLight = AppearancePalette(PaperColorScheme, PaperExtras)
 private val DefaultDark = AppearancePalette(ChalkColorScheme, ChalkExtras)

@@ -32,88 +32,101 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
+/** Flush in the same composition as the PNG paths, never against the last sampled prefix. */
+@Composable
+private fun rememberReadingSnapshot(content: String, receiving: Boolean): StreamingMarkdownSnapshot {
+    val tokenizer = remember { StreamingMarkdownTokenizer() }
+    if (!receiving) return remember(content) { tokenizer.document(content, flush = true) }
+
+    val latest by rememberUpdatedState(content)
+    var snapshot by remember { mutableStateOf(tokenizer.document(content)) }
+    LaunchedEffect(tokenizer) {
+        while (isActive) {
+            val next = latest
+            if (next != snapshot.tail) snapshot = tokenizer.document(next)
+            delay(80)
+        }
+    }
+    return snapshot
+}
+
 /** One reading tree survives receive, completion and interruption. Only safe ink is exposed. */
 @Composable
 internal fun StreamingMarkdownBody(
     content: String,
     streaming: Boolean = true,
     imagePaths: List<String> = emptyList(),
-    appendUnreferencedImages: Boolean = true,
+    summaryOnly: Boolean = false,
     liveFigures: Map<Int, LiveFigureDraft> = emptyMap(),
+    waitingContent: @Composable () -> Unit = {},
     onImageClick: (List<String>, Int) -> Unit = { _, _ -> },
 ) {
-    val tokenizer = remember { StreamingMarkdownTokenizer() }
-    val latestContent = rememberUpdatedState(content)
-    var snapshot by remember { mutableStateOf(tokenizer.document(content, flush = !streaming)) }
-    var renderedContent by remember { mutableStateOf(content) }
+    // The summary is published as a complete field even while the explanation is streaming.
+    val receiving = streaming && !summaryOnly
+    val snapshot = rememberReadingSnapshot(content, receiving && content.isNotEmpty())
     var hasStreamed by remember { mutableStateOf(streaming) }
     if (streaming) SideEffect { hasStreamed = true }
-    LaunchedEffect(tokenizer, streaming, if (streaming) null else content) {
-        if (!streaming) {
-            snapshot = tokenizer.document(latestContent.value, flush = true)
-            renderedContent = latestContent.value
-        } else while (isActive) {
-            val next = latestContent.value
-            if (next != renderedContent) {
-                snapshot = tokenizer.document(next)
-                renderedContent = next
-            }
-            delay(80)
-        }
-    }
-    val motion = MogeTheme.decorativeMotion
-    val animate = hasStreamed && motion
+    val animate = hasStreamed && MogeTheme.decorativeMotion
     val visiblePaths = remember(imagePaths) { imagePaths.filter(String::isNotBlank) }
-    // Keep consecutive paragraphs in one native view so selection can continue
-    // across them. Only actual tables and figures divide the reading surface.
-    val displayed = remember(renderedContent, snapshot.visibleEnd) {
-        renderedContent.take(snapshot.visibleEnd.coerceIn(0, renderedContent.length)).trimEnd('\r', '\n')
+    // document() keeps the whole source in tail; unfinished syntax stays beyond visibleEnd.
+    val visibleEnd = snapshot.visibleEnd.coerceIn(0, snapshot.tail.length)
+    val displayed = remember(snapshot.tail, visibleEnd) {
+        snapshot.tail.take(visibleEnd).trimEnd('\r', '\n')
+    }
+    if (streaming && displayed.isBlank()) {
+        waitingContent()
+        return
     }
     val answer = remember(displayed, streaming) {
         if (streaming) AnswerCitations(displayed) else splitAnswerCitations(displayed)
     }
-    val seen = remember(answer.body) { mutableSetOf<String>() }
-    val segments = remember(answer.body) { splitFigureSegments(answer.body, 512, seen) }
-    // Tool calls arrive before the model writes any anchors. Use the same slot keys
-    // before, during and after anchoring so moving a figure never replays its strokes.
-    val order = remember(segments, liveFigures.keys, streaming, imagePaths.size, appendUnreferencedImages) {
-        if (!appendUnreferencedImages) segments else {
-            val ids = if (streaming) liveFigures.keys.sorted() else (1..imagePaths.size).toList()
-            segments + ids.filter { it.toString() !in seen }.map { FigureSegment("", it - 1) }
+    // Tool results can precede all prose. Only visible anchors open live slots; the
+    // final explanation alone owns the fallback for images the model never referenced.
+    val openLine = receiving && displayed.length == visibleEnd
+    val tailCount = if (!streaming && !summaryOnly) imagePaths.size else 0
+    val order = remember(answer.body, openLine, tailCount) {
+        val segments = splitFigureSegments(answer.body, 512, deferTrailingInline = openLine)
+        if (tailCount == 0) segments else {
+            val anchored = segments.mapNotNull { it.figureIndex }.toSet()
+            segments + (0 until tailCount).filterNot { it in anchored }.map { FigureSegment("", it) }
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            order.forEachIndexed { index, segment ->
-                if (segment.figureIndex != null) {
-                    val figure = segment.figureIndex
-                    key("figure-$figure") {
-                        val path = imagePaths.getOrNull(figure)
-                        StreamingFigureSlot(figure, path, streaming, draft = liveFigures[figure + 1],
-                            modifier = markdownReadingBlockModifier("figure:$figure")) {
-                            val visibleIndex = imagePaths.take(figure).count(String::isNotBlank)
-                            onImageClick(visiblePaths, visibleIndex)
-                        }
-                    }
-                } else if (segment.text.isNotBlank()) {
-                    key("ink-$index") {
-                        val chunks = remember(segment.text) { splitMarkdownTableBlocks(segment.text) }
-                        chunks.forEachIndexed { chunkIndex, chunk -> key(chunkIndex) {
-                            if (chunk.isTable) MarkdownTableBlock(chunk.text, animateRows = animate,
-                                catchingUp = !streaming, modifier = markdownReadingBlockModifier(chunk.text))
-                            else {
-                                val raw = if (chunk.text == renderedContent) snapshot else {
-                                    val chunkTokenizer = remember { StreamingMarkdownTokenizer() }
-                                    remember(chunk.text) { chunkTokenizer.document(chunk.text) }
-                                }
-                                val whole = !streaming || index < segments.lastIndex || chunkIndex < chunks.lastIndex
-                                val ink = remember(raw, whole) { raw.copy(visibleEnd = chunk.text.length,
-                                    renderedPrefixEnd = if (whole) chunk.text.length else raw.renderedPrefixEnd) }
-                                StreamingMarkdownChunk(ink, animate, catchingUp = !streaming)
-                            }
-                        } }
+        order.forEachIndexed { index, segment ->
+            if (segment.figureIndex != null) {
+                val figure = segment.figureIndex
+                key("figure-$figure") {
+                    val path = imagePaths.getOrNull(figure)
+                    StreamingFigureSlot(figure, path, streaming, draft = liveFigures[figure + 1],
+                        modifier = markdownReadingBlockModifier("figure:$figure")) {
+                        val visibleIndex = imagePaths.take(figure).count(String::isNotBlank)
+                        onImageClick(visiblePaths, visibleIndex)
                     }
                 }
+            } else if (segment.text.isNotBlank()) {
+                key("ink-$index") {
+                    // Commit any remaining ink above a newly opened figure. Only the
+                    // growing text after the last figure can still be revealing itself.
+                    val followedByFigure = index < order.lastIndex
+                    val reveal = animate && !followedByFigure
+                    val chunks = remember(segment.text) { splitMarkdownTableBlocks(segment.text) }
+                    chunks.forEachIndexed { chunkIndex, chunk -> key(chunkIndex) {
+                        if (chunk.isTable) MarkdownTableBlock(chunk.text, animateRows = reveal,
+                            catchingUp = !streaming, modifier = markdownReadingBlockModifier(chunk.text))
+                        else {
+                            val raw = if (chunk.text == snapshot.tail) snapshot else {
+                                val chunkTokenizer = remember { StreamingMarkdownTokenizer() }
+                                remember(chunk.text) { chunkTokenizer.document(chunk.text) }
+                            }
+                            val whole = !receiving || followedByFigure || chunkIndex < chunks.lastIndex
+                            val ink = remember(raw, whole) { raw.copy(visibleEnd = chunk.text.length,
+                                renderedPrefixEnd = if (whole) chunk.text.length else raw.renderedPrefixEnd) }
+                            StreamingMarkdownChunk(ink, reveal, catchingUp = !streaming || followedByFigure)
+                        }
+                    } }
+                }
             }
+        }
         DocumentCitationFooter(answer.documents)
     }
 }
@@ -139,7 +152,6 @@ internal fun StreamingMarkdownChunk(snapshot: StreamingMarkdownSnapshot, animate
     val fontSize = with(LocalDensity.current) { bodyTextSize.toPx() }
     val host = LocalReadingScrollHost.current
     val reveal = remember(host, readingBlock) { StreamingInkReveal(host, readingBlock) }
-    reveal.enabled = animate
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val width = if (constraints.hasBoundedWidth) constraints.maxWidth else 0
         key(typeface, locale, textColor, linkColor, markerColor, listMarkers, surface, selectionAlpha, fontSize, selectionScrollHost) {
@@ -157,6 +169,7 @@ internal fun StreamingMarkdownChunk(snapshot: StreamingMarkdownSnapshot, animate
                 }
             }, update = {
                 readingBlock?.view = it
+                reveal.enabled = animate
                 val view = it
                 val end = (snapshot.renderedPrefixEnd - snapshot.tailStart).coerceIn(0, snapshot.tail.length)
                 val cache = view.getTag(R.id.streaming_markdown_cache) as? StreamingMarkdownRenderCache

@@ -9,7 +9,6 @@ import com.moge.app.data.llm.tools.FigureToolCatalog
 import com.moge.app.data.parse.ReplyParser
 import com.moge.app.data.prefs.ExportPaperPreferences
 import com.moge.app.data.prefs.ThemeStyle
-import com.moge.app.ui.figure.PlotBitmapRenderer
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -50,9 +49,9 @@ class EngineeringFigureExportTest {
         // Model output and the cache should not be needed once the spec is stored.
         assertTrue(store.clearPngs() > 0)
         val requested = mutableListOf<Pair<String, Boolean>>()
-        val resolver = FigurePathResolver { path, dark ->
-            requested += path to dark
-            store.resolve(path, dark)
+        val resolver = FigurePathResolver { path, paper ->
+            requested += path to paper.dark
+            store.resolve(path, paper)
         }
         val content = AnswerExportContent(
             title = "信号与系统 · 读图练习",
@@ -92,7 +91,8 @@ class EngineeringFigureExportTest {
             try {
                 assertEquals(ExportLimits.WIDTH / 4, image.width)
                 assertTrue(image.height > 1200)
-                val chart = PlotBitmapRenderer.Theme.DARK.background
+                val chart = checkNotNull(design).surface
+                assertEquals(0xFF0F2039.toInt(), chart)
                 val rows = (0 until image.height).count { y -> image.getPixel(image.width / 2, y) == chart }
                 assertTrue("missing chart backgrounds: $rows", rows > 380)
             } finally { image.recycle() }
