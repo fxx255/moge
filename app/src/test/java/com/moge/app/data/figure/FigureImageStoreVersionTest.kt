@@ -67,6 +67,26 @@ class FigureImageStoreVersionTest {
         assertTrue(store.dir().listFiles()!!.none { it.name.endsWith(".tmp") })
     }
 
+    @Test fun damagedPngDoesNotShadowTheSavedSpecOnReturnOrRegeneration() {
+        val store = Store("revision")
+        val light = File(requireNotNull(store.render(spec, false)))
+        val dark = File(requireNotNull(store.resolve(light.path, true)))
+        val original = dark.readBytes()
+        for (damaged in listOf(original.copyOf(12), original.copyOf(original.size / 2),
+            original.copyOf(original.size - 1), ByteArray(original.size))) {
+            dark.writeBytes(damaged)
+            assertEquals(dark.path, store.resolve(light.path, true))
+            assertArrayEquals(original, dark.readBytes())
+            dark.writeBytes(damaged)
+            assertEquals(dark.path, store.render(spec, true))
+            assertArrayEquals(original, dark.readBytes())
+        }
+        val draws = store.draws
+        assertEquals(light.path, store.resolve(dark.path, false))
+        assertEquals(dark.path, store.render(spec, true))
+        assertEquals(draws, store.draws)
+    }
+
     @Test fun `failed upgrade keeps original diagram readable`() {
         val path = Store("old").render(spec, false)!!
         val original = File(path).readBytes()

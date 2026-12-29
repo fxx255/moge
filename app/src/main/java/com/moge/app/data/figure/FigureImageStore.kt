@@ -6,6 +6,8 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
+import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
@@ -77,7 +79,7 @@ abstract class FigureImageStore<T>(
             return storedPath.takeIf { isUsable(File(it)) }
         }
         val target = pngFile(key, dark)
-        if (isUsable(target) && runCatching { versionFile(key, dark).readText() }.getOrNull() == renderVersion) {
+        if (completePng(target) && runCatching { versionFile(key, dark).readText() }.getOrNull() == renderVersion) {
             return target.absolutePath
         }
         val sidecar = File(dir(), "spec_$key.json")
@@ -153,7 +155,7 @@ abstract class FigureImageStore<T>(
     }
 
     private fun drawTo(spec: T, dark: Boolean, file: File, forceRefresh: Boolean = false): String? {
-        if (!forceRefresh && isUsable(file)) return file.absolutePath
+        if (!forceRefresh && completePng(file)) return file.absolutePath
         return runCatching {
             val bitmap = draw(spec, dark)
             try {
@@ -191,11 +193,28 @@ abstract class FigureImageStore<T>(
 
     private fun isUsable(file: File): Boolean = file.isFile && file.length() > 0
 
+    // Only our own Bitmap.compress output is guaranteed to have this envelope.
+    // A non-empty truncated file otherwise shadows the ledger forever. Read only
+    // the signature and final IEND chunk; a full decode belongs to the caller.
+    private fun completePng(file: File): Boolean {
+        if (!file.isFile) return false
+        return try {
+            RandomAccessFile(file, "r").use { input ->
+                val size = input.length()
+                if (size < 45 || input.readLong() != PNG_SIGNATURE) return@use false
+                input.seek(size - 12)
+                input.readInt() == 0 && input.readLong() == PNG_IEND
+            }
+        } catch (_: IOException) { false }
+    }
+
     private fun sha256(text: String): String =
         MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
             .joinToString("") { "%02x".format(it) }
 
     private companion object {
         const val TAG = "FigureImageStore"
+        val PNG_SIGNATURE = 0x89504E470D0A1A0AuL.toLong()
+        const val PNG_IEND = 0x49454E44AE426082L // IEND and its fixed CRC
     }
 }
