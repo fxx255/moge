@@ -6,6 +6,7 @@ import android.graphics.Path
 import android.graphics.PathMeasure
 import android.graphics.Picture
 import android.graphics.RectF
+import androidx.core.graphics.withSave
 import kotlin.math.ceil
 import kotlin.math.hypot
 
@@ -78,11 +79,11 @@ internal class FigureSceneBuilder(
         val brush = Paint(paint)
         val measured = MeasuredStroke(path)
         parts += FigureScene.Part(key, FigureScene.Phase.STROKE, order, samples, lengths) { canvas, progress ->
-            val save = canvas.save()
-            if (clip != null) canvas.clipRect(clip)
-            if (mask != null) canvas.clipPath(mask)
-            canvas.drawPath(measured.prefix(progress), brush)
-            canvas.restoreToCount(save)
+            canvas.withSave {
+                if (clip != null) clipRect(clip)
+                if (mask != null) clipPath(mask)
+                drawPath(measured.prefix(progress), brush)
+            }
         }
     }
 

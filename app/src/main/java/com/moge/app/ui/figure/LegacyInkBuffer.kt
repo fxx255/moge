@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import androidx.core.graphics.createBitmap
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -26,7 +27,7 @@ internal class LegacyInkBuffer {
         val h = (height * scale).roundToInt().coerceAtLeast(1)
         val image = frame?.takeIf { it.width == w && it.height == h }
             ?: try {
-                Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also {
+                createBitmap(w, h).also {
                     frame = it
                     software.setBitmap(it)
                 }

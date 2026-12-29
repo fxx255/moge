@@ -17,7 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -47,7 +47,7 @@ private data class SceneStyle(val width: Int, val density: Float, val dark: Bool
 
 @Composable
 private fun style(): SceneStyle {
-    val metrics = LocalContext.current.resources.displayMetrics
+    val metrics = LocalResources.current.displayMetrics
     return SceneStyle(plotWidth(minOf(metrics.widthPixels, metrics.heightPixels)), metrics.density, MogeTheme.paper.isChalk)
 }
 
