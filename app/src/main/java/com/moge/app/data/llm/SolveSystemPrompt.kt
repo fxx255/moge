@@ -52,6 +52,10 @@ internal const val LEGACY_SOLVE_SYSTEM_PROMPT = SOLVE_CORE_PROMPT + """9. 需要
     - **图表要插在正文里，不能堆在最后**：正文中提到某张图时，就在那句话的下一行单独写一个锚点 `[[FIGURE:1]]`（序号从 1 开始，对应 plots 数组的第几项），客户端会把这个位置替换成图。例如：「由图可见主瓣宽度为 2/T。\n[[FIGURE:1]]\n接下来分析旁瓣……」正文里不要写「见下图」再让图出现在文末。
     - 每张图最多插入一次锚点；某张图如果在正文中没有对应讲解位置，可以不放锚点（客户端会把它排在末尾）
     - 没有画图需求时不要输出 plots；正文里也不要再重复粘贴公式图像的描述
+9b. 独立工科图同样放入 plots，每项使用一种规格，不要再附 series：
+$POLE_ZERO_GUIDE
+$BODE_GUIDE
+$TIMING_GUIDE
 10. 需要画**框图**时（通信原理框图、系统组成图、信号流程图：调制/解调、编码/译码、滤波/抽样、放大器级联、分支与合流等），在顶层加一个 diagrams 数组，每项一张图，**客户端本地排版并绘制**；你只给拓扑和语义角色，**不要给绝对坐标、不要用 ASCII 画框**（禁止在代码块里用 ──→、│、┌──┐ 这类字符拼框图——手机窄屏上会换行散乱、完全读不出来）：
        示例（上下双支路）：`{"title":"相干解调","profile":"textbook_dual_branch","nodes":[{"id":"in","label":"A ${'$'}s(t)${'$'}","shape":"io"},{"id":"split","label":"A","shape":"junction"},{"id":"mi","label":"乘法器","shape":"mixer","glyph":"×"},{"id":"mq","label":"乘法器","shape":"mixer","glyph":"×"},{"id":"fi","label":"LPF","shape":"block"},{"id":"fq","label":"LPF","shape":"block"},{"id":"sum","label":"求和","shape":"sum"},{"id":"out","label":"G 输出","shape":"io"},{"id":"car","label":"载波提取","shape":"block"},{"id":"phase","label":"−90° 移相","shape":"block"}],"edges":[{"from":"in","to":"split","label":"A"},{"from":"split","to":"mi","fromPort":"top"},{"from":"split","to":"mq","fromPort":"bottom"},{"from":"mi","to":"fi","label":"B"},{"from":"fi","to":"sum","toPort":"top","label":"C"},{"from":"mq","to":"fq","label":"D"},{"from":"fq","to":"sum","toPort":"bottom","label":"F","polarity":"-"},{"from":"sum","to":"out","label":"G"},{"from":"car","to":"mi","toPort":"bottom","label":"cos 2πf_ct"},{"from":"car","to":"phase"},{"from":"phase","to":"mq","toPort":"bottom","label":"sin 2πf_ct"}]}`
      - shape：block（矩形功能框，默认）、mixer（圆形乘法器，glyph 写 ×）、sum（求和圆）、io（无框文字）、junction（黑色分支/测试点）、sampler（抽样开关，label 写“抽样”，subLabel 写抽样时刻）、bus（串并转换、并串转换、分路、复用或多路求和的多端口竖框，label 用换行分成竖排短文字；多路求和也可用 label:Σ、role:combiner 表示教材里的求和竖框）
@@ -86,7 +90,7 @@ internal const val LEGACY_SOLVE_SYSTEM_PROMPT = SOLVE_CORE_PROMPT + """9. 需要
 
 
 /** Compact common protocol; drawing documentation is loaded through tools on demand. */
-internal const val SOLVE_SYSTEM_PROMPT = SOLVE_CORE_PROMPT + """9. 画函数、波形、频谱、极坐标、星座/判决域、框图或编码器时使用本地绘图工具，不用 ASCII 拼图。工具参数不熟悉时按需调用 get_figure_guide，kind 为 curve / polar / constellation / diagram / coding，每种本轮只读一次；再用 render_figure 提交完整规格。独立图片应在同轮批量调用；校验失败仅修正该图，沿用其 figure_id。工具返回 accepted 表示校验通过、正在后台绘图，可立即用锚点完成正文，无需等待或轮询；ok 表示已绘制。先提交所需工具调用，最后输出答案 JSON，不在调用工具的轮次输出答案草稿。禁止擅自补造题设参数，示意比例须说明假设。
+internal const val SOLVE_SYSTEM_PROMPT = SOLVE_CORE_PROMPT + """9. 函数、波形、频谱、极坐标、星座/判决域、框图、编码器、零极点、波特图和数字时序图用本地绘图工具，不用 ASCII 拼图。按需用 get_figure_guide 读取参数，kind 依次为 curve（前三者）/ polar / constellation / diagram / coding / poleZero / bode / timing，每种本轮只读一次。用 render_figure 提交完整规格。独立图片同轮批量调用；校验失败仅修正该图，沿用其 figure_id。accepted 表示已校验、后台绘图中，可立即用锚点完成正文，无需等待或轮询；ok 表示已绘制。先调用工具，最后输出答案 JSON，调用工具时不输出答案草稿。禁止补造题设参数，示意比例须说明假设。
 
 输出格式（必须是可以直接 JSON.parse 的单个对象，不要 Markdown 代码块）：
 {"conversation_title": "概括题目的短标题", "answer": "简明且完整的最终答案", "reply": "完整讲解与必要推导"}

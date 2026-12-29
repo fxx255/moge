@@ -132,8 +132,11 @@ internal fun FigureEditorDialog(
             } catch (_: Exception) {
                 error = when {
                     valid -> R.string.figure_error
-                    source == null -> R.string.figure_bad_range
-                    else -> R.string.figure_bad_spec
+                    source != null -> R.string.figure_bad_spec
+                    (current as? ReplyFigure.Plot)?.spec?.timing != null -> R.string.figure_bad_step
+                    (current as? ReplyFigure.Plot)?.spec?.bode != null -> R.string.figure_bad_bode
+                    !FigureSpecEditor.supportsRanges(current) -> R.string.figure_bad_title
+                    else -> R.string.figure_bad_range
                 }
             } finally { busy = false }
         }
@@ -162,7 +165,7 @@ internal fun FigureEditorDialog(
                         TextButton(onClick = ::reset, enabled = !busy) { Text(strings.text(R.string.figure_reset)) }
                     }
                     if (raw == null) {
-                        BasicFigureFields(fields, FigureSpecEditor.supportsRanges(working), !busy) {
+                        BasicFigureFields(fields, working, !busy) {
                             fields = it
                             error = null
                         }
@@ -208,24 +211,31 @@ private fun EditorBody(error: Int?, content: @Composable (Modifier) -> Unit) {
 
 @Composable
 private fun BasicFigureFields(
-    value: FigureFields, ranges: Boolean, enabled: Boolean, onChange: (FigureFields) -> Unit,
+    value: FigureFields, working: ReplyFigure, enabled: Boolean, onChange: (FigureFields) -> Unit,
 ) {
     val strings = rememberAppStrings()
     OutlinedTextField(value.title, { onChange(value.copy(title = it)) }, singleLine = true,
         modifier = Modifier.fillMaxWidth().testTag("figure-title"), enabled = enabled,
         label = { Text(strings.text(R.string.figure_title)) })
-    if (!ranges) return
+    val plot = (working as? ReplyFigure.Plot)?.spec
+    plot?.timing?.let { timing ->
+        OutlinedTextField(value.timeStep, { onChange(value.copy(timeStep = it)) }, singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("figure-step"), enabled = enabled,
+            label = { Text("Δt (" + timing.unit + ")") })
+    }
+    if (!FigureSpecEditor.supportsRanges(working)) return
     for (axis in listOf("x", "y")) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             val x = axis == "x"
+            val unit = plot?.bode?.let { if (x) " (" + it.unit + ")" else " (dB)" }.orEmpty()
             OutlinedTextField(if (x) value.xMin else value.yMin,
                 { onChange(if (x) value.copy(xMin = it) else value.copy(yMin = it)) },
                 Modifier.weight(1f).testTag(axis + "Min"), singleLine = true, enabled = enabled,
-                label = { Text(axis + "Min") }, placeholder = { Text(strings.text(R.string.figure_auto)) })
+                label = { Text(axis + "Min" + unit) }, placeholder = { Text(strings.text(R.string.figure_auto)) })
             OutlinedTextField(if (x) value.xMax else value.yMax,
                 { onChange(if (x) value.copy(xMax = it) else value.copy(yMax = it)) },
                 Modifier.weight(1f).testTag(axis + "Max"), singleLine = true, enabled = enabled,
-                label = { Text(axis + "Max") }, placeholder = { Text(strings.text(R.string.figure_auto)) })
+                label = { Text(axis + "Max" + unit) }, placeholder = { Text(strings.text(R.string.figure_auto)) })
         }
     }
 }

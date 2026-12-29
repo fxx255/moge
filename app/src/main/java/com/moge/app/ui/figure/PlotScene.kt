@@ -1,6 +1,7 @@
 package com.moge.app.ui.figure
 
 import com.moge.app.domain.plot.PlotSpec
+import com.moge.app.domain.plot.isEngineering
 import com.moge.app.domain.plot.plotHeight
 import com.moge.app.ui.figure.FigureScene.Phase
 
@@ -8,6 +9,7 @@ import com.moge.app.ui.figure.FigureScene.Phase
 internal fun plotScene(
     spec: PlotSpec, widthPx: Int, density: Float, theme: PlotBitmapRenderer.Theme,
 ): FigureScene {
+    if (spec.isEngineering) return engineeringScene(spec, theme)
     val width = widthPx.toFloat()
     val height = spec.plotHeight(widthPx).toFloat()
     val labels = PlotAnnotationPainter(density, theme)

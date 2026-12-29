@@ -15,4 +15,7 @@
     <string name="figure_redrawn">Redrawn on device</string>
     <string name="figure_redrawing">Redrawing…</string>
     <string name="figure_raw">Figure JSON</string>
+    <string name="figure_bad_step">Check the title and enter a positive time step.</string>
+    <string name="figure_bad_bode">Check the title and ranges. Frequencies must be positive. Magnitudes are in dB.</string>
+    <string name="figure_bad_title">Check the title length and remove line breaks.</string>
 </resources>

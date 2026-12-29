@@ -20,6 +20,7 @@ import com.moge.app.ui.theme.MogeTheme
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.*
@@ -127,6 +128,7 @@ class LiveFigureComposeTest {
         val bitmap = Bitmap.createBitmap(72, 48, Bitmap.Config.ARGB_8888)
         try { file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) } }
         finally { bitmap.recycle() }
+        val displayed = AtomicBoolean()
         val reads = java.util.concurrent.atomic.AtomicInteger()
         val resolver = object : FigurePathResolver {
             override fun resolve(storedPath: String, dark: Boolean) = storedPath
@@ -140,12 +142,15 @@ class LiveFigureComposeTest {
                 CompositionLocalProvider(LocalThemePreferences provides ThemePreferences(contrast = ThemeContrast.ENHANCED)) {
                     MogeTheme {
                         CompositionLocalProvider(LocalPaperMotionEnabled provides true, LocalFigurePathResolver provides resolver) {
-                            InlineFigure(file.absolutePath, {}, number = 1)
+                            InlineFigure(file.absolutePath, {}, number = 1, onDisplayed = { displayed.set(true) })
                         }
                     }
                 }
             }
-            compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("图 1").fetchSemanticsNodes().isNotEmpty() }
+            // A loading placeholder can have the same accessible label as the final
+            // bitmap. Synchronize on actual presentation, not a transient semantics tree.
+            compose.waitUntil(10_000) { displayed.get() }
+            compose.onNodeWithContentDescription("图 1").assertIsDisplayed()
             assertEquals(0, reads.get())
             compose.onNodeWithTag("live-figure").assertDoesNotExist()
         } finally { file.delete(); FigureImageCache.clear() }

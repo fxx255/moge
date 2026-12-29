@@ -15,4 +15,7 @@
     <string name="figure_redrawn">端末で再描画しました</string>
     <string name="figure_redrawing">再描画中…</string>
     <string name="figure_raw">図の JSON</string>
+    <string name="figure_bad_step">タイトルを確認し、時間刻みを正の数で入力してください。</string>
+    <string name="figure_bad_bode">タイトルと範囲を確認してください。周波数は正の数、ゲインは dB で入力します。</string>
+    <string name="figure_bad_title">タイトルの長さを確認し、改行を削除してください。</string>
 </resources>

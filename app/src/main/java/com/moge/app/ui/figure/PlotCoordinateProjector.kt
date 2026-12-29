@@ -5,6 +5,10 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.min
 
+/** Map in double precision before converting to native Canvas coordinates. */
+internal fun projectDistance(value: Double, lower: Double, span: Double, pixels: Float) =
+    ((value - lower) / span * pixels).toFloat()
+
 /** Shared samples, margins and transforms for live and exported plots.
  * Android views and graphics objects stay out of the projection math. */
 internal class PlotCoordinateProjector(
@@ -137,8 +141,8 @@ internal class PlotCoordinateProjector(
     val drawY = plotY + insetY + (availableH - drawH) / 2
 
     // 坐标变换：绘图区（含内缩余量）定位之后才能定义
-    fun sx(x: Double): Float = drawX + ((x - xLo) / spanX * drawW).toFloat()
-    fun sy(y: Double): Float = drawY + drawH - ((y - yLo) / spanY * drawH).toFloat()
+    fun sx(x: Double): Float = drawX + projectDistance(x, xLo, spanX, drawW)
+    fun sy(y: Double): Float = drawY + drawH - projectDistance(y, yLo, spanY, drawH)
     private val window = DataWindow(xLo, xHi, yLo, yHi)
     val regions = spec.voronoi?.let { decisionRegions(it, window) }
     val decisionEdges = regions?.boundaries.orEmpty()

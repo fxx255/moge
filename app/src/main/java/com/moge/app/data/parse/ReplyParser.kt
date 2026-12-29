@@ -267,6 +267,7 @@ object ReplyParser {
             single != null -> listOf(single)
             // 兼容模型直接返回单个 PlotSpec（title/x/y/series），而不是包在
             // {"plot": {...}} 或 {"plots": [...]} 里。
+            root.hasEngineeringPlot() -> listOf(JsonObject(root - setOf("reply", "answer", "conversation_title")))
             root["series"] is JsonArray || root["voronoi"] is JsonObject -> listOf(root)
             else -> return emptyList()
         }
@@ -298,7 +299,7 @@ object ReplyParser {
         val foundDiagrams = mutableListOf<DiagramSpec?>()
         fun collect(root: JsonObject): Boolean {
             val recognized = root["plots"] is JsonArray || root["plot"] is JsonObject ||
-                root["series"] is JsonArray || root["voronoi"] is JsonObject || root["diagrams"] is JsonArray
+                root["series"] is JsonArray || root["voronoi"] is JsonObject || root["diagrams"] is JsonArray || root.hasEngineeringPlot()
             if (!recognized) return false
             foundPlots += parsePlots(root, warnings)
             foundDiagrams += DiagramParser.parseSlots(root["diagrams"] as? JsonArray, warnings)
@@ -398,6 +399,7 @@ object ReplyParser {
     }
 
     internal fun parsePlot(obj: JsonObject, warnings: MutableList<String>, preview: Boolean = false): PlotSpec {
+        if (obj.hasEngineeringPlot()) return parseEngineeringPlot(obj, preview)
         val polar = parsePolarAxes(obj["polar"])
         require(polar == null || obj["voronoi"] == null) { "极坐标图不能使用星座判决域" }
         val voronoi = (obj["voronoi"] as? JsonObject)?.let { geometry ->

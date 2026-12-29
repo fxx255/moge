@@ -9,6 +9,7 @@ import com.moge.app.data.document.DocumentStore
 import com.moge.app.data.llm.*
 import com.moge.app.data.parse.ReplyFigure
 import com.moge.app.data.parse.orderedFigures
+import com.moge.app.data.parse.previewModel
 import com.moge.app.runtime.PosixAtomicFileShadow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -114,6 +115,56 @@ class SolveToolClientTest {
         assertTrue(results.all { it["content"]!!.jsonPrimitive.content.length < 100 })
         assertFalse(results.toString().contains("base64"))
         assertEquals(listOf(final), events.filterIsInstance<StreamEvent.AnswerDelta>().map { it.text })
+    }
+
+    @Test fun allThreeEngineeringFamiliesStayInToolSlotsNotInChatProse() = runBlocking {
+        val calls = listOf("poleZero", "bode", "timing").mapIndexed { index, kind ->
+            val spec = FigureToolCatalog.guide(kind).lineSequence().first { it.startsWith('{') }
+            call(kind, "render_figure", FigureToolsTest.args(index + 1, "plot", spec).toString())
+        }
+        val answer = """{"reply":"零极点 [[FIGURE:1]]\n幅相 [[FIGURE:2]]\n时序 [[FIGURE:3]]"}"""
+        val result = run(transport(200 to chatCalls(*calls.toTypedArray()), 200 to chatText(answer)))!!
+        val plots = result.reply.orderedFigures().map { (it as ReplyFigure.Plot).spec }
+        assertNotNull(plots[0].poleZero)
+        assertNotNull(plots[1].bode)
+        assertNotNull(plots[2].timing)
+        assertEquals(2, payloads.size)
+        assertEquals(3, rendered.size)
+        assertEquals(listOf(answer), events.filterIsInstance<StreamEvent.AnswerDelta>().map { it.text })
+        val accepted = events.filterIsInstance<StreamEvent.Figures>().last().drafts
+        assertEquals(plots, accepted.toSortedMap().values.map { (it.previewModel() as ReplyFigure.Plot).spec })
+    }
+
+    @Test fun responsesShowsTheFirstTwoSamplesBeforeReceivingTheTerminalFunctionCall() = runBlocking {
+        val args = FigureToolsTest.args(1, "plot",
+            """{"bode":{"samples":[[1,0,-5],[10,-3,-45],[100,-20,-85]]}}""").toString()
+        val cut = args.indexOf("-20")
+        val fn = buildJsonObject {
+            put("id", "measure"); put("type", "function_call"); put("call_id", "call-1")
+            put("name", "render_figure"); put("arguments", args)
+        }
+        val draw = sse(buildJsonObject {
+            put("type", "response.output_item.added"); put("output_index", 0)
+            put("item", JsonObject(fn + ("arguments" to JsonPrimitive(""))))
+        }) + listOf(args.take(cut), args.drop(cut)).joinToString("") { part ->
+            sse(buildJsonObject {
+                put("type", "response.function_call_arguments.delta")
+                put("output_index", 0); put("delta", part)
+            })
+        } + sse(buildJsonObject {
+            put("type", "response.completed")
+            put("response", buildJsonObject { put("output", JsonArray(listOf(fn))) })
+        })
+        val answer = """{"reply":"见图。\n[[FIGURE:1]]"}"""
+        val result = run(transport(200 to draw, 200 to responseFinal(answer, true)), AiApiProtocol.RESPONSES)!!
+        val drafts = events.filterIsInstance<StreamEvent.Figures>().map { it.drafts.getValue(1) }
+        assertFalse(drafts.first().completed)
+        assertEquals(2, (drafts.first().previewModel() as ReplyFigure.Plot).spec.bode!!.samples.size)
+        assertTrue(drafts.last().completed)
+        assertEquals(3, (drafts.last().previewModel() as ReplyFigure.Plot).spec.bode!!.samples.size)
+        assertEquals(drafts.last().previewModel(), result.reply.orderedFigures().single())
+        assertEquals(1, rendered.size)
+        assertEquals(2, samples.size)
     }
 
     @Test fun fragmentedChatCallArgumentsAreReassembledWithoutLeakingIntoAnswer() = runBlocking {

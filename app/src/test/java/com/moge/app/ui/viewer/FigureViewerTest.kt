@@ -19,6 +19,8 @@ import com.moge.app.data.parse.ReplyFigure
 import com.moge.app.domain.plot.Axis
 import com.moge.app.domain.plot.PlotSpec
 import com.moge.app.domain.plot.Series
+import com.moge.app.domain.plot.TimingSignal
+import com.moge.app.domain.plot.TimingSpec
 import com.moge.app.ui.figure.PlotBitmapRenderer
 import com.moge.app.ui.markdown.LocalFigurePathResolver
 import com.moge.app.ui.theme.MogeTheme
@@ -213,6 +215,30 @@ class FigureViewerTest {
         waitFor(hasText("检查标题和范围", substring = true))
         compose.onNodeWithText("检查标题和范围", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("关闭").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun timingQuickEditValidatesStepAndRoundTripsThroughJson() {
+        val timing = TimingSpec(5.0, "ns", listOf(TimingSignal("CLK", "0101")))
+        val source = ReplyFigure.Plot(PlotSpec(title = "采样时钟", timing = timing))
+        var applied: ReplyFigure? = null
+        compose.setContent {
+            MogeTheme { FigureEditorDialog(source, {}) { applied = it } }
+        }
+        compose.onNodeWithTag("xMin").assertDoesNotExist()
+        compose.onNodeWithTag("figure-step").performTextReplacement("-1")
+        compose.onNodeWithText("应用并重绘").performClick()
+        waitFor(hasText("时间步长", substring = true))
+        assertNull(applied)
+        compose.onNodeWithTag("figure-step").performTextReplacement("2.5")
+        compose.onNodeWithText("JSON").performClick()
+        waitFor(hasTestTag("figure-json"))
+        compose.onNodeWithTag("figure-json").assertTextContains("2.5", substring = true)
+        compose.onNodeWithText("基础").performClick()
+        waitFor(hasTestTag("figure-step"))
+        capture("08-timing")
+        compose.onNodeWithText("应用并重绘").performClick()
+        compose.waitUntil(10_000) { applied != null }
+        assertEquals(ReplyFigure.Plot(source.spec.copy(timing = timing.copy(step = 2.5))), applied)
     }
 
     @Test fun staleEditsAreRejectedAndTheJsonDraftIsNotLost() {

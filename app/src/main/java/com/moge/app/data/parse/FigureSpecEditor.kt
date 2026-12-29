@@ -7,6 +7,8 @@ import com.moge.app.domain.plot.Axis
 import com.moge.app.domain.plot.ExprEval
 import com.moge.app.domain.plot.PlotSpec
 import com.moge.app.domain.plot.compilePolarExpression
+import com.moge.app.domain.plot.isEngineering
+import com.moge.app.domain.plot.validateEngineering
 import kotlinx.serialization.json.*
 
 internal data class FigureFields(
@@ -15,11 +17,13 @@ internal data class FigureFields(
     val xMax: String = "",
     val yMin: String = "",
     val yMax: String = "",
+    val timeStep: String = "",
 ) {
     companion object {
         fun from(figure: ReplyFigure) = when (figure) {
             is ReplyFigure.Plot -> with(figure.spec) {
-                FigureFields(title, x.min.display(), x.max.display(), y.min.display(), y.max.display())
+                FigureFields(title, x.min.display(), x.max.display(), y.min.display(), y.max.display(),
+                    timing?.step.display())
             }
             is ReplyFigure.Diagram -> FigureFields(figure.spec.title)
             ReplyFigure.Missing -> error("No figure")
@@ -33,7 +37,7 @@ internal object FigureSpecEditor {
     private val pretty = Json { prettyPrint = true }
     private const val MAX_CHARS = 256_000
 
-    fun supportsRanges(figure: ReplyFigure) = figure is ReplyFigure.Plot && figure.spec.polar == null
+    fun supportsRanges(figure: ReplyFigure) = figure is ReplyFigure.Plot && figure.spec.polar == null && figure.spec.timing == null
 
     /** Keep styles, manual ticks, layout profiles and annotations byte-for-byte in quick mode. */
     fun quick(figure: ReplyFigure, fields: FigureFields): ReplyFigure {
@@ -43,9 +47,13 @@ internal object FigureSpecEditor {
             is ReplyFigure.Plot -> {
                 require(title.length <= 80)
                 val spec = figure.spec
-                ReplyFigure.Plot(if (!supportsRanges(figure)) spec.copy(title = title) else spec.copy(
-                    title = title, x = spec.x.range(fields.xMin, fields.xMax), y = spec.y.range(fields.yMin, fields.yMax),
-                ))
+                val updated = when {
+                    spec.timing != null -> spec.copy(title = title, timing = spec.timing.copy(step = fields.timeStep.trim().toDouble()))
+                    !supportsRanges(figure) -> spec.copy(title = title)
+                    else -> spec.copy(title = title,
+                        x = spec.x.range(fields.xMin, fields.xMax), y = spec.y.range(fields.yMin, fields.yMax))
+                }
+                ReplyFigure.Plot(if (updated.isEngineering) updated.validateEngineering() else updated)
             }
             is ReplyFigure.Diagram -> {
                 require(title.length <= DiagramLimits.MAX_TITLE_CHARS)

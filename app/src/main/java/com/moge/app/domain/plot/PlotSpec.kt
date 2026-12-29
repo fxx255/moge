@@ -107,6 +107,13 @@ data class PlotSpec(
     val equalAspect: Boolean = false,
     val voronoi: VoronoiSpec? = null,
     val polar: PolarAxes? = null,
+    // Old content-addressed ledgers encode defaults. Keep absent chart families out of their hashes.
+    @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val poleZero: PoleZeroSpec? = null,
+    @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val bode: BodeSpec? = null,
+    @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val timing: TimingSpec? = null,
 )
 
 /**

@@ -15,4 +15,7 @@
     <string name="figure_redrawn">已在本机重绘</string>
     <string name="figure_redrawing">正在重绘…</string>
     <string name="figure_raw">图表 JSON</string>
+    <string name="figure_bad_step">请检查标题，并输入大于零的时间步长。</string>
+    <string name="figure_bad_bode">请检查标题和范围。频率上下限必须为正数，幅值单位为 dB。</string>
+    <string name="figure_bad_title">请检查标题长度，标题中不能有换行。</string>
 </resources>

@@ -3,6 +3,7 @@ package com.moge.app.ui.figure
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import com.moge.app.domain.plot.PlotSpec
+import com.moge.app.domain.plot.isEngineering
 
 /**
  * 结构化参数 → 位图（Android Canvas 版）。
@@ -91,6 +92,10 @@ class PlotBitmapRenderer(
 
     /** 绘制入口（internal 便于测试注入记录型 Canvas 校验定位）。 */
     internal fun drawAll(canvas: Canvas, source: PlotSpec, width: Float, height: Float) {
+        if (source.isEngineering) {
+            engineeringScene(source, theme).draw(canvas, width, height) { 1f }
+            return
+        }
         annotations.begin(width, height)
         val projection = PlotCoordinateProjector(source, width, height, annotations::smartTextWidth)
         with(PlotDrawingScope(canvas, projection, density, theme, annotations)) {

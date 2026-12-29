@@ -32,7 +32,8 @@ class StoredFigureRepair @Inject constructor(
             for (message in messages) {
                 if (message.role != "assistant" || statuses[message.id]?.let { it != RequestStatus.COMPLETED } == true) continue
                 val source = message.displayContent ?: message.content
-                if (!source.contains("\"plots\"") && !source.contains("\"series\"") && !source.contains("\"diagrams\"")) continue
+                if (!source.contains("\"plots\"") && !source.contains("\"series\"") && !source.contains("\"diagrams\"") &&
+                    !source.contains("\"poleZero\"") && !source.contains("\"bode\"") && !source.contains("\"timing\"")) continue
                 val key = "${message.id}:${source.hashCode()}:${message.imagePaths.hashCode()}"
                 if (!attempted.add(key)) continue
                 if (attempted.size > 256) attempted.remove(attempted.first())
