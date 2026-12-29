@@ -5,6 +5,9 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
@@ -172,6 +175,33 @@ class FigureViewerTest {
         val result = store.readSpec(persisted().last()) as ReplyFigure.Plot
         assertEquals(-2.0, result.spec.y.min!!, 0.0)
         assertEquals(6.0, result.spec.y.max!!, 0.0)
+    }
+
+    @Test fun reopeningAndPagingBetweenAnInstantLedgerHitAndAPhotoRefreshesActions() {
+        val photo = File(context.cacheDir, "legacy.png")
+        File(path).copyTo(photo, overwrite = true)
+        var visible by mutableStateOf(false)
+        compose.setContent {
+            CompositionLocalProvider(LocalFigurePathResolver provides store) {
+                MogeTheme {
+                    if (visible) PhotoViewer(listOf(path, photo.path), 0, { visible = false },
+                        figureOwner = owner, figures = model)
+                }
+            }
+        }
+        repeat(3) {
+            compose.runOnIdle { visible = true }
+            waitFor(hasText("微调参数") and isEnabled())
+            waitFor(hasContentDescription("图片 1，共 2 张"))
+            compose.onNodeWithText("保存单图").assertIsEnabled()
+            compose.onNodeWithContentDescription("图片 1，共 2 张").performTouchInput { swipeLeft() }
+            waitFor(hasText("2 / 2"))
+            waitFor(hasContentDescription("保存到相册") and isEnabled())
+            compose.onNodeWithText("微调参数").assertDoesNotExist()
+            compose.onNodeWithContentDescription("关闭").performClick()
+            compose.onNodeWithTag("photo-viewer").assertDoesNotExist()
+        }
+        assertEquals(listOf(path, "", path), persisted())
     }
 
     @Test fun imageWithoutLedgerRemainsViewableAndNeverShowsEditorControls() {

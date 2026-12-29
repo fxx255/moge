@@ -66,6 +66,8 @@ import kotlinx.coroutines.withContext
 
 internal data class ViewerSelection(val paths: List<String>, val index: Int, val owner: FigureOwner? = null)
 
+private data class FigureLookup(val spec: ReplyFigure? = null, val loading: Boolean = false)
+
 /**
  * 全屏看图：左右翻页、双指 / 双击缩放、下拉关闭，顶栏可保存到相册与系统分享。
  *
@@ -106,12 +108,11 @@ internal fun PhotoViewer(
 
     val page = pagerState.currentPage.coerceIn(pages.indices)
     val current = pages[page]
-    var figure by remember(current, figures) { mutableStateOf<ReplyFigure?>(null) }
-    var reading by remember(current, figures) { mutableStateOf(figures != null) }
-    LaunchedEffect(current, figures) {
-        figure = figures?.read(current)
-        reading = false
-    }
+    // Dialog has its own composition. Observe the lookup in its launcher as well:
+    // a fast cache hit can arrive before the dialog obtains its first snapshot.
+    var lookup by remember(current, figures) { mutableStateOf(FigureLookup(loading = figures != null)) }
+    LaunchedEffect(current, figures) { lookup = FigureLookup(figures?.read(current)) }
+    val (figure, reading) = lookup
 
     // 每次操作前都重新解析：用户可能刚在设置里清过图表缓存，或者切换过日夜主题
     fun withCurrentFile(
@@ -274,14 +275,13 @@ internal fun PhotoViewer(
                 }
             }
 
-            val editable = figure
-            if (editable != null && figures != null && figureOwner != null) {
+            if (figure != null && figures != null && figureOwner != null) {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     FigureActions(dark, idle && !pagerState.isScrollInProgress,
                         onPaper = { dark = it }, onEdit = { editing = true }, onSave = ::requestSave)
                 }
                 if (editing) {
-                    FigureEditorDialog(editable, onClose = { editing = false }) { updated ->
+                    FigureEditorDialog(figure, onClose = { editing = false }) { updated ->
                         val replacement = figures.apply(figureOwner, pages, page, dark, updated)
                         pages = pages.toMutableList().also { it[page] = replacement }
                         editing = false
