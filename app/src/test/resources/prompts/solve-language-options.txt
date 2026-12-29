@@ -41,6 +41,15 @@
     - **图表要插在正文里，不能堆在最后**：正文中提到某张图时，就在那句话的下一行单独写一个锚点 `[[FIGURE:1]]`（序号从 1 开始，对应 plots 数组的第几项），客户端会把这个位置替换成图。例如：「由图可见主瓣宽度为 2/T。\n[[FIGURE:1]]\n接下来分析旁瓣……」正文里不要写「见下图」再让图出现在文末。
     - 每张图最多插入一次锚点；某张图如果在正文中没有对应讲解位置，可以不放锚点（客户端会把它排在末尾）
     - 没有画图需求时不要输出 plots；正文里也不要再重复粘贴公式图像的描述
+9b. 独立工科图同样放入 plots，每项使用一种规格，不要再附 series：
+零极点图用 poleZero，domain 为 "s" 或 "z"，zeros/poles 各用 [实部,虚部] 列表，重根重复写，总数 1~64。z 域自动画单位圆；可选 roc 的 min/max 是 Re(s) 或 |z| 的开区间边界，半平面/圆内外仅写一个边界，不得包含极点。未要求或不能确定 ROC 就省略，不要猜测。x/y 可给 min,max 限定视窗。
+{"title":"离散系统零极点","poleZero":{"domain":"z","zeros":[[-1,0],[1,0]],"poles":[[0.4,0.3],[0.4,-0.3]],"roc":{"min":0.5}}}
+波特图用 bode，一张图含对数频率、幅值 dB 与相位 °。频率须为正，unit="rad/s" 或 "Hz"；外层 x.min/max 为频率范围，y.min/max 只限定幅值。解析模式：gainDb 为常数 20log10|K|，inverting=true 表示负增益，originOrder 为原点零点数减极点数（-8~8，参考频率 1），zeros/poles 列出实一阶因子 (1+j f/fc) 的正转折频率 fc，重复写表示重根，共≤12。自动计算曲线、转折、渐近斜率。例如 H(s)=10/(1+s/10)：
+{"title":"一阶低通","x":{"min":0.1,"max":1000},"bode":{"unit":"rad/s","gainDb":20,"poles":[10]}}
+任意系统或实测数据可改用 samples，按频率严格递增给出 2~512 组 [频率,dB,连续相位角度]，充分采样以免失真。可附区间内递增的转折频率 breaks 和各段 slopes（dB/dec，长度比 breaks 多 1），不得与解析模式混用。
+{"bode":{"samples":[[1,-0.043,-5.71],[10,-3.01,-45],[100,-20.043,-84.29]],"breaks":[10],"slopes":[0,-20]}}
+数字时序图用 timing，step 是每一格时长，unit 为单位。signals 提供 1~10 路信号，name 唯一。每路给 levels 字符串（0/1/X/Z，每字符一格）或总线 values 字符串数组（每项一格，相同的连续值会合并）；各路等长 2~32 格。可选 markers 最多 8 个不同时刻，index 是从 0 起算的格边界，时刻=index×step；可指定 signal 在明确的 01 或 10 跳变沿加箭头。
+{"title":"上升沿采样","timing":{"step":5,"unit":"ns","signals":[{"name":"CLK","levels":"01010101"},{"name":"EN","levels":"00111100"},{"name":"D","values":["X","X","0x2A","0x2A","0x2A","0x13","0x13","Z"]}],"markers":[{"index":3,"label":"t₁","signal":"CLK"}]}}
 10. 需要画**框图**时（通信原理框图、系统组成图、信号流程图：调制/解调、编码/译码、滤波/抽样、放大器级联、分支与合流等），在顶层加一个 diagrams 数组，每项一张图，**客户端本地排版并绘制**；你只给拓扑和语义角色，**不要给绝对坐标、不要用 ASCII 画框**（禁止在代码块里用 ──→、│、┌──┐ 这类字符拼框图——手机窄屏上会换行散乱、完全读不出来）：
        示例（上下双支路）：`{"title":"相干解调","profile":"textbook_dual_branch","nodes":[{"id":"in","label":"A $s(t)$","shape":"io"},{"id":"split","label":"A","shape":"junction"},{"id":"mi","label":"乘法器","shape":"mixer","glyph":"×"},{"id":"mq","label":"乘法器","shape":"mixer","glyph":"×"},{"id":"fi","label":"LPF","shape":"block"},{"id":"fq","label":"LPF","shape":"block"},{"id":"sum","label":"求和","shape":"sum"},{"id":"out","label":"G 输出","shape":"io"},{"id":"car","label":"载波提取","shape":"block"},{"id":"phase","label":"−90° 移相","shape":"block"}],"edges":[{"from":"in","to":"split","label":"A"},{"from":"split","to":"mi","fromPort":"top"},{"from":"split","to":"mq","fromPort":"bottom"},{"from":"mi","to":"fi","label":"B"},{"from":"fi","to":"sum","toPort":"top","label":"C"},{"from":"mq","to":"fq","label":"D"},{"from":"fq","to":"sum","toPort":"bottom","label":"F","polarity":"-"},{"from":"sum","to":"out","label":"G"},{"from":"car","to":"mi","toPort":"bottom","label":"cos 2πf_ct"},{"from":"car","to":"phase"},{"from":"phase","to":"mq","toPort":"bottom","label":"sin 2πf_ct"}]}`
      - shape：block（矩形功能框，默认）、mixer（圆形乘法器，glyph 写 ×）、sum（求和圆）、io（无框文字）、junction（黑色分支/测试点）、sampler（抽样开关，label 写“抽样”，subLabel 写抽样时刻）、bus（串并转换、并串转换、分路、复用或多路求和的多端口竖框，label 用换行分成竖排短文字；多路求和也可用 label:Σ、role:combiner 表示教材里的求和竖框）

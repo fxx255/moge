@@ -185,7 +185,7 @@ data: [DONE]
         val detailed = PromptAssembler.assemble(ModelClient.SYSTEM_PROMPT, "旧称呼", AiReasoningEffort.MEDIUM,
             SolveMode.DETAILED)
         val invalid = listOf(chat, PromptSegments("请简洁回答，只输出 JSON。", ""),
-            detailed.copy(stableSystem = detailed.stableSystem.substringBefore("9. 画函数")))
+            detailed.copy(stableSystem = SOLVE_SYSTEM_PROMPT.dropLast(1)))
         val baseline = javaClass.getResource("/prompts/solve-language-options.txt")!!.readText().replace("\r\n", "\n")
         for (protocol in AiApiProtocol.entries) {
             for (mode in SolveMode.entries) {
@@ -287,6 +287,41 @@ data: [DONE]
             assertEquals("in", diagram.edges.single().from)
             assertEquals("f", diagram.edges.single().to)
             assertEquals("曲线说明。\n[[FIGURE:1]]\n框图说明。\n[[FIGURE:2]]", parsed.reply)
+        }
+    }
+
+    @Test
+    fun `both HTTP protocols carry engineering guides and preserve the three figure slots`() = runBlocking {
+        val response = """{"reply":"[[FIGURE:1]]\n[[FIGURE:2]]\n[[FIGURE:3]]","plots":[
+            {"poleZero":{"domain":"z","zeros":[[-1,0]],"poles":[[0.5,0]],"roc":{"min":0.5}}},
+            {"bode":{"gainDb":20,"poles":[10]}},
+            {"timing":{"step":5,"signals":[{"name":"CLK","levels":"0101"}]}}
+        ]}"""
+        for (protocol in AiApiProtocol.entries) {
+            requests.clear()
+            val parsed = client(responses = listOf(200 to streamedResponse(protocol, response)))
+                .chatStreaming(listOf(ChatMessage("user", "分别画零极点、波特图与时序图")),
+                    policy = RequestPolicy(apiProtocol = protocol.name)) {}
+            val system = systemContent(requests.single(), protocol)
+            assertTrue(system.contains("零极点图用 poleZero"))
+            assertTrue(system.contains("波特图用 bode"))
+            assertTrue(system.contains("数字时序图用 timing"))
+            assertTrue(parsed.warnings.isEmpty())
+            assertEquals("[[FIGURE:1]]\n[[FIGURE:2]]\n[[FIGURE:3]]", parsed.reply)
+            val plots = parsed.orderedFigures().map { (it as ReplyFigure.Plot).spec }
+            assertEquals(3, plots.size)
+            val plane = requireNotNull(plots[0].poleZero)
+            assertEquals("z", plane.domain)
+            assertEquals(listOf(-1.0, 0.0), plane.zeros.single())
+            assertEquals(listOf(0.5, 0.0), plane.poles.single())
+            assertEquals(0.5, plane.roc!!.min!!, 0.0)
+            val bode = requireNotNull(plots[1].bode)
+            assertEquals(20.0, bode.gainDb!!, 0.0)
+            assertEquals(10.0, bode.poles.single(), 0.0)
+            val timing = requireNotNull(plots[2].timing)
+            assertEquals(5.0, timing.step, 0.0)
+            assertEquals("CLK", timing.signals.single().name)
+            assertEquals("0101", timing.signals.single().levels)
         }
     }
 
