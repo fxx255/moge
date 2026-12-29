@@ -41,7 +41,6 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Stop
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -72,6 +71,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.moge.app.ui.components.GenerationProgress
 import com.moge.app.ui.components.Stamp
 import com.moge.app.ui.components.PhotoArrival
 import com.moge.app.ui.components.PaperOverlayIconButton
@@ -234,7 +234,7 @@ internal fun AnswerSheet(
         World.Form -> PaddingValues(horizontal = 6.dp, vertical = 12.dp)
         else -> PaddingValues(16.dp)
     }
-    val motion = MogeTheme.motionEnabled
+    val motion = MogeTheme.decorativeMotion
     val generating = item.state == AnswerState.PREPARING || item.state == AnswerState.STREAMING
     val elapsedMs = rememberAnswerElapsedMs(item.startedAtMs.takeIf { generating }, item.durationMs)
     val hasAnswer = item.finalAnswer.isNotBlank() && item.finalAnswer != item.text
@@ -341,7 +341,7 @@ private fun ScratchPad(answerId: String, reasoning: String, thinking: Boolean, e
             .testTag("answer-scratch-pad")
             .then(if (world == null) Modifier.background(MogeTheme.paper.scratch, RoundedCornerShape(6.dp))
                 .dashedBorder(MaterialTheme.colorScheme.outline) else Modifier.worldScratchPad(world))
-            .then(if (MogeTheme.motionEnabled) Modifier.animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)) else Modifier)
+            .then(if (MogeTheme.decorativeMotion) Modifier.animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)) else Modifier)
             .clickable(role = Role.Button, onClickLabel = if (expanded) strings.text(R.string.ui_hide_draft_6ffaf) else strings.text(R.string.ui_show_draft_a5e97)) {
                 expanded = !expanded
             }
@@ -375,9 +375,7 @@ private fun GeneratingHint(text: String) {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.liveRegion(),
     ) {
-        val world = MogeTheme.world
-        if (world == null) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-        else WorldGeneratingIndicator(world)
+        GenerationProgress(18.dp)
         Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

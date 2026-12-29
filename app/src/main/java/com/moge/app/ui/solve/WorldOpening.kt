@@ -46,7 +46,7 @@ internal fun WorldOpening(mode: ConversationMode, active: Boolean = true) {
         if (maxWidth <= 0.dp || maxHeight <= 0.dp) return@BoxWithConstraints
         // A portrait tablet can already fit a side-by-side composition.
         val aspect = maxWidth / maxHeight
-        val phase = if (MogeTheme.enhancedContrast) null else rememberOpeningPhase(world, active)
+        val phase = rememberOpeningPhase(world, active)
         val wide = when (world) {
             World.Garden, World.Tide, World.Port -> aspect >= .73f
             else -> aspect > 1f
@@ -89,7 +89,7 @@ internal fun WorldOpening(mode: ConversationMode, active: Boolean = true) {
             centered -> Alignment.TopCenter
             else -> Alignment.TopStart
         }
-        val duration = if (MogeTheme.motionEnabled) 220 else 0
+        val duration = if (MogeTheme.decorativeMotion) 220 else 0
         val preferred = when (world) {
             World.Garden -> if (wide) 46 else 33
             World.Form -> if (wide) 64 else 46

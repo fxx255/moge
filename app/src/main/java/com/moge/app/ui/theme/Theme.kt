@@ -81,6 +81,9 @@ fun MogeTheme(
 object MogeTheme {
     val motionEnabled: Boolean
         @Composable @ReadOnlyComposable get() = LocalPaperMotionEnabled.current
+    /** Opening, progress illustrations and figure playback are never essential for navigation. */
+    internal val decorativeMotion: Boolean
+        @Composable @ReadOnlyComposable get() = motionEnabled && !enhancedContrast
     val paper: PaperColors
         @Composable @ReadOnlyComposable get() = LocalPaperColors.current
     internal val world: World?

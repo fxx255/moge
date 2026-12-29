@@ -71,7 +71,7 @@ internal fun StudyStatsPage(
                     StatusText(strings.text(R.string.study_failed))
                     TextButton(onClick = retry) { Text(strings.text(R.string.study_retry)) }
                 }
-                stats == null -> if (MogeTheme.motionEnabled) CircularProgressIndicator(Modifier.padding(20.dp))
+                stats == null -> if (MogeTheme.decorativeMotion) CircularProgressIndicator(Modifier.padding(20.dp))
                     else StatusText(strings.text(R.string.study_loading))
                 stats.empty -> StatusText(strings.text(R.string.study_empty))
                 else -> key(state.period) {

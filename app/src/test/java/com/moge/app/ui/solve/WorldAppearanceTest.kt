@@ -108,11 +108,13 @@ class WorldAppearanceTest {
     fun openingMotionStaysInTheArtworkAndStopsOnInactivePagesOrDisabledAnimations() {
         var active by mutableStateOf(false)
         var motion by mutableStateOf(true)
+        var enhanced by mutableStateOf(false)
         var style by mutableStateOf(ThemeStyle.DEFAULT)
         var appearance by mutableStateOf(Appearance.PAPER)
         compose.setContent {
             root = LocalView.current
-            CompositionLocalProvider(LocalThemePreferences provides ThemePreferences(style)) {
+            val prefs = if (enhanced) ThemePreferences(style, contrast = ThemeContrast.ENHANCED) else ThemePreferences(style)
+            CompositionLocalProvider(LocalThemePreferences provides prefs) {
                 MogeTheme(appearance) {
                     CompositionLocalProvider(LocalPaperMotionEnabled provides motion) {
                         Box(Modifier.fillMaxSize()) {
@@ -145,7 +147,7 @@ class WorldAppearanceTest {
         for (theme in ThemeStyle.entries.drop(1)) {
             for (day in listOf(Appearance.PAPER, Appearance.CHALK)) {
                 compose.mainClock.autoAdvance = true
-                compose.runOnIdle { style = theme; appearance = day; active = false; motion = true }
+                compose.runOnIdle { style = theme; appearance = day; active = false; motion = true; enhanced = false }
                 compose.onNodeWithTag("world-greeting").assertIsDisplayed()
                 compose.mainClock.autoAdvance = false
                 compose.runOnUiThread { active = true }
@@ -179,6 +181,7 @@ class WorldAppearanceTest {
                 if (theme == ThemeStyle.FRAME) assertTrue("Outer dial is static", movingDials > 300)
                 checkStill("$theme moved while inactive") { active = false }
                 checkStill("$theme ignored reduced motion") { active = true; motion = false }
+                checkStill("$theme ignored enhanced contrast") { enhanced = true; motion = true }
             }
         }
     }

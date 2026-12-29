@@ -86,7 +86,7 @@ internal fun InlineFigure(
     val resolver = LocalFigurePathResolver.current
     val photoRevision by PhotoEdits.revision.collectAsStateWithLifecycle()
     val imageKey = FigureImageKey(path, dark, photoRevision, resolver)
-    val motion = MogeTheme.motionEnabled && !MogeTheme.enhancedContrast
+    val motion = MogeTheme.decorativeMotion
     var revealed by rememberSaveable(path) { mutableStateOf(false) }
     val loadReplay = rememberReplayLoader()
     key(imageKey) {
@@ -96,7 +96,10 @@ internal fun InlineFigure(
         }
         var decodeAttempt by remember { mutableIntStateOf(0) }
         val cached = remember { FigureImageCache.peek(imageKey) }
-        val loaded by produceState(cached, decodeAttempt) {
+        // Observe the result here, before the first measure. If the only reader is
+        // inside BoxWithConstraints, a fast IO result can arrive between composition
+        // and subcomposition and leave the loading placeholder until the next layout.
+        val figure = produceState(cached, decodeAttempt) {
             if (!revealed && decodeAttempt == 0 && handoff == null && motion && cached == null) {
                 replay = loadReplay(resolver, path)
             }
@@ -111,40 +114,39 @@ internal fun InlineFigure(
                 delay(DECODE_RETRY_DELAY_MS)
                 decodeAttempt++
             }
-        }
+        }.value
         val label = number?.let { strings.text(R.string.ui_figure_1_s_a25b7, it) } ?: strings.text(R.string.ui_generated_chart_369b8)
-        BoxWithConstraints(Modifier.fillMaxWidth().zIndex(FIGURE_Z_INDEX)) {
-            val geometry = loaded?.geometry ?: FigureImageCache.geometry(imageKey)
-            val loadingHeight = geometry?.let {
-                val canvasWidth = if (it.scrolls) maxOf(maxWidth, FigureMinimumWidth) else maxWidth
-                canvasWidth * (it.height.toFloat() / it.width)
-            } ?: placeholderHeight
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                val figure = loaded
-                val ink = handoff ?: replay.takeIf { motion }
-                if (ink != null && (motion && !ink.finished || figure == null && decodeAttempt < DECODE_RETRY_MAX)) {
-                    LiveFigureCanvas(ink, label, onClick)
-                } else if (figure == null) {
+        val ink = handoff ?: replay.takeIf { motion }
+        val loading = decodeAttempt < DECODE_RETRY_MAX
+        Column(
+            modifier = Modifier.fillMaxWidth().zIndex(FIGURE_Z_INDEX),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (ink != null && (motion && !ink.finished || figure == null && loading)) {
+                LiveFigureCanvas(ink, label, onClick)
+            } else if (figure == null) {
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val height = FigureImageCache.geometry(imageKey)?.let {
+                        val canvasWidth = if (it.scrolls) maxOf(maxWidth, FigureMinimumWidth) else maxWidth
+                        canvasWidth * (it.height.toFloat() / it.width)
+                    } ?: placeholderHeight
                     FigurePlaceholder(
-                        text = if (decodeAttempt < DECODE_RETRY_MAX) strings.text(R.string.ui_loading_chart_64b19) else strings.text(R.string.ui_chart_unavailable_a3291),
+                        text = strings.text(if (loading) R.string.ui_loading_chart_64b19 else R.string.ui_chart_unavailable_a3291),
                         label = label,
                         onClick = onClick,
-                        height = loadingHeight,
+                        height = height,
                     )
-                } else {
-                    LaunchedEffect(figure) {
-                        replay = null
-                        revealed = true
-                        onDisplayed()
-                    }
-                    FigureImage(figure, label, onClick)
                 }
-                if (number != null) FigureCaption(label)
+            } else {
+                LaunchedEffect(figure) {
+                    replay = null
+                    revealed = true
+                    onDisplayed()
+                }
+                FigureImage(figure, label, onClick)
             }
+            if (number != null) FigureCaption(label)
         }
     }
 }

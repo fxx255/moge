@@ -61,7 +61,7 @@ internal fun StreamingMarkdownBody(
             delay(80)
         }
     }
-    val motion = MogeTheme.motionEnabled
+    val motion = MogeTheme.decorativeMotion
     val animate = hasStreamed && motion
     val visiblePaths = remember(imagePaths) { imagePaths.filter(String::isNotBlank) }
     // Keep consecutive paragraphs in one native view so selection can continue

@@ -62,7 +62,7 @@ catch (_: OutOfMemoryError) { null }
 @Composable
 internal fun rememberLiveFigure(draft: LiveFigureDraft?, hasPng: Boolean): FigurePlayback? {
     val style = style()
-    val animate = MogeTheme.motionEnabled && !MogeTheme.enhancedContrast
+    val animate = MogeTheme.decorativeMotion
     var ink by remember(style, animate) { mutableStateOf<FigurePlayback?>(null) }
     val latest by rememberUpdatedState(draft)
     LaunchedEffect(style, animate, hasPng, draft?.figureId, draft?.type) {

@@ -27,21 +27,31 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.createGraph
+import com.moge.app.data.figure.DiagramImageStore
+import com.moge.app.data.figure.PlotImageStore
+import com.moge.app.data.figure.StoredFigureResolver
 import com.moge.app.data.prefs.ThemePreferences
 import com.moge.app.data.prefs.ThemeStyle
 import com.moge.app.domain.ConversationMode
+import com.moge.app.domain.plot.BodeSpec
+import com.moge.app.domain.plot.PlotSpec
 import com.moge.app.ui.components.PageSwipeSurface
 import com.moge.app.ui.components.PaperNavigationLayers
 import com.moge.app.ui.components.completePageSwipe
+import com.moge.app.ui.markdown.FigureImageCache
+import com.moge.app.ui.markdown.LocalFigurePathResolver
+import com.moge.app.ui.photo.ThumbnailCache
 import com.moge.app.ui.solve.*
 import com.moge.app.ui.theme.LocalPaperMotionEnabled
 import com.moge.app.ui.theme.LocalThemePreferences
 import com.moge.app.ui.theme.MogeTheme
+import java.io.File
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -231,6 +241,63 @@ class InteractivePaperNavigationTest {
             assertTrue(spans.any { it.drawable.destination.trim() == "1 \\div 2" })
             val answer = spans.single { it.drawable.destination.trim() == formula }
             assertTrue(answer.drawable.result is ru.noties.jlatexmath.JLatexMathDrawable)
+        }
+    }
+
+    @Test fun cancelledPreviewThenLeftSwipeRestoresAlignedMathAndRebuildsAClickableBodePlot() {
+        val context = RuntimeEnvironment.getApplication()
+        val plots = PlotImageStore(context)
+        val resolver = StoredFigureResolver(plots, DiagramImageStore(context))
+        val plot = PlotSpec(title = "一阶低通", bode = BodeSpec(gainDb = 20.0, poles = listOf(10.0)))
+        val path = requireNotNull(plots.render(plot, dark = false))
+        assertTrue(plots.clearPngs() > 0)
+        val answer = """
+            $$
+            \begin{aligned}
+            H(s)&=\frac{10}{1+s/10}\\
+            H(0)&=10
+            \end{aligned}
+            $$
+
+            [[FIGURE:1]]
+        """.trimIndent()
+        val previous = SolveUiState(conversationId = "lp", items = listOf(
+            SolveItem.Question("q", "画出该系统的波特图", emptyList(), "", true),
+            SolveItem.Answer("a", AnswerState.COMPLETED, answer, figurePaths = listOf(path)),
+        ))
+        val opened = mutableListOf<Pair<String, String>>()
+        try {
+            render(style = ThemeStyle.FRAME, startPage = "new") { name ->
+                if (name == "old") CompositionLocalProvider(LocalFigurePathResolver provides resolver) {
+                    SolveList(previous, {}, {}, { _, _ -> }, {}, {},
+                        onOpenAnswerFigures = { id, paths, index -> opened += id to paths[index] })
+                }
+            }
+            val draft = models.getValue("new")
+            startHalfDrag("new", -1)
+            compose.onNodeWithTag("swipe-new").performTouchInput { cancel() }
+            compose.waitForIdle()
+            assertSame(draft, models["new"])
+            assertFalse(draft.cleared)
+            assertEquals("new", nav.currentDestination?.route)
+            startHalfDrag("new", -1)
+            compose.onNodeWithTag("swipe-new").performTouchInput { advanceEventTime(150); up() }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithContentDescription("图 1").fetchSemanticsNodes().size == 1 &&
+                    compose.onAllNodesWithTag("live-figure").fetchSemanticsNodes().isEmpty()
+            }
+            compose.onNodeWithContentDescription("图 1").assertIsDisplayed().performClick()
+            compose.runOnIdle {
+                assertEquals("old", nav.currentDestination?.route)
+                assertEquals(listOf("a" to path), opened)
+                assertTrue(File(path).length() > 0)
+                val spans = nativeMathViews(view.rootView).flatMap(::nativeMathSpans)
+                assertTrue(spans.any { "H(s)" in it.drawable.destination })
+                assertTrue(spans.all { it.drawable.result is ru.noties.jlatexmath.JLatexMathDrawable })
+            }
+        } finally {
+            FigureImageCache.clear()
+            ThumbnailCache.clear()
         }
     }
 

@@ -10,6 +10,7 @@ import com.moge.app.data.parse.ReplyFigure
 import com.moge.app.data.parse.previewModel
 import com.moge.app.data.prefs.ThemeContrast
 import com.moge.app.data.prefs.ThemePreferences
+import com.moge.app.data.prefs.ThemeStyle
 import com.moge.app.ui.figure.PlotBitmapRenderer
 import com.moge.app.ui.solve.AnswerSheet
 import com.moge.app.ui.solve.AnswerState
@@ -20,7 +21,7 @@ import com.moge.app.ui.theme.MogeTheme
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.*
@@ -123,15 +124,38 @@ class LiveFigureComposeTest {
         checkSingle()
     }
 
+    @Test fun pendingToolArgumentsUseTheSameThemeIndicatorAsTheAnswer() {
+        var theme by mutableStateOf(ThemeStyle.DEFAULT)
+        compose.setContent {
+            CompositionLocalProvider(LocalThemePreferences provides ThemePreferences(theme)) {
+                MogeTheme {
+                    CompositionLocalProvider(LocalPaperMotionEnabled provides false) {
+                        StreamingFigureSlot(0, path = null, pending = true) {}
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag("figure-pending-0").assertIsDisplayed()
+        compose.onNodeWithTag("world-progress").assertDoesNotExist()
+        for (world in ThemeStyle.entries.drop(1)) {
+            compose.runOnIdle { theme = world }
+            compose.onNodeWithTag("world-progress").assertIsDisplayed()
+        }
+    }
+
     @Test fun enhancedContrastSkipsReplayEvenWhenTheSystemAllowsMotion() {
         val file = Files.createTempFile("ink-high-contrast", ".png").toFile()
         val bitmap = Bitmap.createBitmap(72, 48, Bitmap.Config.ARGB_8888)
         try { file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) } }
         finally { bitmap.recycle() }
-        val displayed = AtomicBoolean()
-        val reads = java.util.concurrent.atomic.AtomicInteger()
+        var displayed = false
+        val reads = AtomicInteger()
+        val loads = AtomicInteger()
         val resolver = object : FigurePathResolver {
-            override fun resolve(storedPath: String, dark: Boolean) = storedPath
+            override fun resolve(storedPath: String, dark: Boolean): String {
+                loads.incrementAndGet()
+                return storedPath
+            }
             override fun readSpec(storedPath: String): ReplyFigure? {
                 reads.incrementAndGet()
                 return last.previewModel()
@@ -142,14 +166,15 @@ class LiveFigureComposeTest {
                 CompositionLocalProvider(LocalThemePreferences provides ThemePreferences(contrast = ThemeContrast.ENHANCED)) {
                     MogeTheme {
                         CompositionLocalProvider(LocalPaperMotionEnabled provides true, LocalFigurePathResolver provides resolver) {
-                            InlineFigure(file.absolutePath, {}, number = 1, onDisplayed = { displayed.set(true) })
+                            InlineFigure(file.absolutePath, {}, number = 1, onDisplayed = { displayed = true })
                         }
                     }
                 }
             }
-            // A loading placeholder can have the same accessible label as the final
-            // bitmap. Synchronize on actual presentation, not a transient semantics tree.
-            compose.waitUntil(10_000) { displayed.get() }
+            // Decoding returns from Dispatchers.IO via Robolectric's paused main
+            // looper. Pump it before reading UI state, not just the animation clock.
+            compose.waitUntil(10_000) { compose.runOnIdle { displayed } }
+            assertEquals("Cold PNG load, no retries", 1, loads.get())
             compose.onNodeWithContentDescription("图 1").assertIsDisplayed()
             assertEquals(0, reads.get())
             compose.onNodeWithTag("live-figure").assertDoesNotExist()

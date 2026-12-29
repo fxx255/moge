@@ -70,6 +70,19 @@ class StudyStatsPageTest {
         compose.runOnIdle { assertEquals(1, retries) }
     }
 
+    @Test fun enhancedContrastUsesTextInsteadOfAnIndeterminateSpinner() {
+        compose.setContent {
+            CompositionLocalProvider(LocalThemePreferences provides ThemePreferences(contrast = ThemeContrast.ENHANCED)) {
+                MogeTheme {
+                    CompositionLocalProvider(LocalPaperMotionEnabled provides true) {
+                        StudyStatsPage(StudyStatsState(StudyPeriod.MONTH), {}, {}, {})
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("正在统计…").assertIsDisplayed()
+    }
+
     @Test fun readableAcrossThemesAndLargeFontWithIncompleteUsage() {
         var style by mutableStateOf(ThemeStyle.DEFAULT)
         var large by mutableStateOf(false)

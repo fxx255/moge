@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import com.moge.app.ui.components.GenerationProgress
 import com.moge.app.ui.components.Tape
 import com.moge.app.ui.components.marginLine
 import com.moge.app.ui.components.paperCard
@@ -228,7 +229,9 @@ fun AnswerExportDialog(
                     .paperCard(MaterialTheme.colorScheme.surface, MogeTheme.paper.cardStroke, radius = 14.dp)
                     .padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (busy) CircularProgressIndicator()
+                    if (busy && MogeTheme.decorativeMotion) {
+                        if (MogeTheme.world == null) CircularProgressIndicator() else GenerationProgress(24.dp)
+                    }
                     Text(if (busy) strings.text(R.string.ui_laying_out_pages_14c21) else strings.text(R.string.ui_images_not_generated_try_again_693df))
                 }
                 if (busy) {
