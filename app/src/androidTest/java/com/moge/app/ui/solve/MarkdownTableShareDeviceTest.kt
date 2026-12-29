@@ -215,7 +215,7 @@ class MarkdownTableShareDeviceTest {
                 PaperScaffold("不应透出的底层标题", null, headerStyle = PaperHeaderStyle.StackedRight) {
                     Text("不应透出的底层正文".repeat(50))
                 }
-                AnswerExportDialog(content) {}
+                AnswerExportDialog(content, onDismiss = {})
             } } }
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithContentDescription("待确认的题目照片 1").fetchSemanticsNodes().isNotEmpty()
@@ -247,7 +247,7 @@ class MarkdownTableShareDeviceTest {
                     Text("底层正文".repeat(50))
                 }
                 AnswerExportDialog(AnswerExportContent("信道容量与功率分配", "比较不同调制方式的信噪比与功率分配。",
-                    answerText = "计算信噪比。", finalAnswer = "${'$'}P=(0.5,1,1.5)${'$'}")) {}
+                    answerText = "计算信噪比。", finalAnswer = "${'$'}P=(0.5,1,1.5)${'$'}"), onDismiss = {})
             }
         } }
         compose.onNodeWithTag("export-confirm-question").assertIsDisplayed()
